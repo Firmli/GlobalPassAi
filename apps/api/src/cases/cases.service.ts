@@ -86,6 +86,7 @@ export class CasesService {
   // ---------- reads ----------
 
   async answerMap(c: Case): Promise<AnswerMap> {
+    if (c.status === 'draft' || c.status === 'changes_requested') await this.reader.ensureAccount(c).catch(() => undefined);
     const rows = await this.answers.findAll({
       where: { tenantId: c.tenantId, clientId: c.clientId, [Op.or]: [{ answerKey: { [Op.notLike]: '%:%' } }, { answerKey: { [Op.like]: `${c.id}:%` } }] },
     });

@@ -4,8 +4,8 @@ import { calculatePoints, cleanPointsAnswers, pointsSystem, pointsSystems, type 
 import { Op } from 'sequelize';
 import { AuditService } from '../common/audit.service';
 import { isAdmin, type Principal } from '../common/principal';
-import { PointsRound, PointsScore, User } from '../database/models';
-import type { RoundDto } from './dto';
+import { PointsRound, PointsScore, PointsUpdate, User } from '../database/models';
+import type { RoundDto, UpdateDto } from './dto';
 
 const SYSTEM_IDS = ['AU', 'CA', 'GB', 'DE'] as const;
 
@@ -16,6 +16,7 @@ export class PointsService {
     private readonly audit: AuditService,
     @InjectModel(PointsScore) private readonly scores: typeof PointsScore,
     @InjectModel(PointsRound) private readonly rounds: typeof PointsRound,
+    @InjectModel(PointsUpdate) private readonly updates: typeof PointsUpdate,
     @InjectModel(User) private readonly users: typeof User,
   ) {}
 
@@ -97,7 +98,26 @@ export class PointsService {
       };
     });
     const table = students.map((s) => ({ id: s.id, name: s.name, email: s.email, scores: Object.fromEntries(rows.filter((r) => r.clientId === s.id).map((r) => [r.system, r.score])) }));
-    return { systems, students: p.role === 'client' ? [] : table, hasDemo: rounds.some((r) => r.isDemo) };
+    const news = await this.updates.findAll({ order: [['happenedOn', 'DESC'], ['createdAt', 'DESC']], limit: 200 });
+    return { systems, students: p.role === 'client' ? [] : table, hasDemo: rounds.some((r) => r.isDemo), updates: news.map(this.updateView) };
+  }
+
+  private updateView = (u: PointsUpdate) => ({ id: u.id, countryId: u.countryId, date: u.happenedOn, period: u.period, title: u.title, detail: u.detail, sourceUrl: u.sourceUrl });
+
+  async addUpdate(p: Principal, dto: UpdateDto) {
+    if (!isAdmin(p)) throw new ForbiddenException();
+    const row = await this.updates.create({ countryId: dto.countryId, happenedOn: dto.happenedOn ?? null, period: null, title: dto.title.trim(), detail: dto.detail?.trim() || null, sourceUrl: dto.sourceUrl ?? null });
+    await this.audit.record({ action: 'points.update.add', principal: p, entity: 'points_update', entityId: row.id, meta: { countryId: dto.countryId } });
+    return this.updateView(row);
+  }
+
+  async removeUpdate(p: Principal, id: string) {
+    if (!isAdmin(p)) throw new ForbiddenException();
+    const row = await this.updates.findByPk(id);
+    if (!row) throw new NotFoundException('This update does not exist.');
+    await row.destroy();
+    await this.audit.record({ action: 'points.update.remove', principal: p, entity: 'points_update', entityId: id });
+    return { removed: true };
   }
 
   async addRound(p: Principal, dto: RoundDto) {

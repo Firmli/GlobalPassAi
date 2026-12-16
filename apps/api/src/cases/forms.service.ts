@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
-import { answerFor, catalog, clientForms, formDefinition, formStatus, isRequired, optionsOf, scopedKey, validateAnswer, type FormDefinition, type FormField } from '@firmli/visa-core';
+import { answerFor, catalog, dateBounds, clientForms, formDefinition, formStatus, isRequired, optionsOf, scopedKey, validateAnswer, type FormDefinition, type FormField } from '@firmli/visa-core';
 import { Sequelize } from 'sequelize-typescript';
 import type { Principal } from '../common/principal';
 import { AnswerRow, Case } from '../database/models';
@@ -45,7 +45,7 @@ export class FormsService {
         id: s.id, title: s.title,
         fields: s.fields.map((f) => {
           const a = answerFor(f, c.row.id, map);
-          return { key: f.key, label: f.label, type: f.type, required: f.required, requiredIf: f.requiredIf ?? null, options: optionsOf(f), value: a?.value ?? '', confirmed: a?.confirmed ?? false, source: a?.source ?? null };
+          return { key: f.key, label: f.label, type: f.type, required: f.required, requiredIf: f.requiredIf ?? null, ...(f.type === 'date' ? dateBounds(f.key) : {}), options: optionsOf(f), value: a?.value ?? '', confirmed: a?.confirmed ?? false, source: a?.source ?? null };
         }),
       })),
     };

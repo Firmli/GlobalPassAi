@@ -221,6 +221,18 @@ export class ReaderService implements OnModuleInit {
     return this.write(c, row.readValues ?? {}, new Map(readableFields(row.docKey).map((f) => [f.key, f])), row.docKey);
   }
 
+  /** Fills the account's email, phone and nationality where the form has no answer for them yet. Never replaces an answer. */
+  async ensureAccount(c: Case): Promise<void> {
+    if (!c.client) return;
+    const account = accountAnswers(c.client);
+    const keys = Object.keys(account);
+    if (!keys.length) return;
+    const have = new Set((await this.answers.findAll({ where: { tenantId: c.tenantId, clientId: c.clientId, answerKey: { [Op.in]: keys } }, attributes: ['answerKey'] })).map((a) => a.answerKey));
+    const missing = Object.fromEntries(Object.entries(account).filter(([k]) => !have.has(k)));
+    if (!Object.keys(missing).length) return;
+    await this.write(c, missing, new Map(Object.keys(missing).map((k): [string, FormField] => [k, { key: k, label: k, type: 'text', required: false, scoped: false }])), 'account');
+  }
+
   /** A new application starts with what the account knows and with every document of the client that was read before. */
   async prefill(c: Case, client: User): Promise<void> {
     const account = accountAnswers(client);

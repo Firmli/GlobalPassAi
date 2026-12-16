@@ -40,7 +40,10 @@ export interface PointsResult {
   passes: boolean | null;
   lines: PointsLine[];
   notes: string[];
+  /** The single changes that would add the most points, best first. */
+  improve: PointsImprovement[];
 }
+export interface PointsImprovement { key: string; label: string; to: string; toLabel: string; gain: number }
 export type PointsAnswers = Record<string, string>;
 
 const opt = (value: string, label: string): PointsOption => ({ value, label });
@@ -97,7 +100,7 @@ function calcAU(a: PointsAnswers): PointsResult {
 
   const total = lines.reduce((n, l) => n + l.points, 0);
   notes.push('65 points is the lowest score for an expression of interest. Invitations in a round are usually given to higher scores.');
-  return { system: 'AU', total, max: null, passMark: 65, passes: total >= 65, lines, notes };
+  return { system: 'AU', total, max: null, passMark: 65, passes: total >= 65, lines, notes, improve: [] };
 }
 
 // ------------------------------------------------------------------ Canada
@@ -193,7 +196,7 @@ function calcCA(a: PointsAnswers): PointsResult {
 
   const total = lines.reduce((n, l) => n + l.points, 0);
   return {
-    system: 'CA', total, max: 1200, passMark: null, passes: null, lines,
+    system: 'CA', total, max: 1200, passMark: null, passes: null, lines, improve: [],
     notes: ['There is no fixed pass mark. Each Express Entry round invites the highest scores down to a cut-off that changes every round.',
       'Job offer points were removed in 2025 and are not counted.'],
   };
@@ -218,7 +221,7 @@ function calcGB(a: PointsAnswers): PointsResult {
   const total = lines.reduce((n, l) => n + l.points, 0);
   const mandatory = a.sponsor === 'yes' && a.skill === 'yes' && a.english === 'yes';
   return {
-    system: 'GB', total, max: 80, passMark: 70, passes: total >= 70 && mandatory, lines,
+    system: 'GB', total, max: 80, passMark: 70, passes: total >= 70 && mandatory, lines, improve: [],
     notes: ['The sponsor, skill level and English are all required. They cannot be replaced by tradeable points.', 'Salary thresholds and the skill level change often. Check the current Home Office rules.'],
   };
 }
@@ -247,7 +250,7 @@ function calcDE(a: PointsAnswers): PointsResult {
   add('partner', 'Partner applying too', a.partner === 'yes' ? 1 : 0);
   const total = lines.reduce((n, l) => n + l.points, 0);
   return {
-    system: 'DE', total, max: 14, passMark: 6, passes: total >= 6, lines,
+    system: 'DE', total, max: 14, passMark: 6, passes: total >= 6, lines, improve: [],
     notes: ['You also need a recognised professional or university qualification, and money to live on. Points are only one part of the Opportunity Card.'],
   };
 }
@@ -255,7 +258,7 @@ function calcDE(a: PointsAnswers): PointsResult {
 // ------------------------------------------------------------------- public
 
 const SYSTEMS: Record<PointsSystemId, PointsSystemInfo> = {
-  AU: { id: 'AU', countryId: 'AU', name: 'Australia, skilled migration points test', max: null, passMark: 65, passNote: '65 points is the lowest score that lets you submit an expression of interest.', inputs: AU_INPUTS },
+  AU: { id: 'AU', countryId: 'AU', name: 'Australia, skilled migration points test', max: null, passMark: 65, passNote: '65 points is the lowest score that lets you submit an expression of interest. Subclass 190 and state-nominated 491 invitations come from each state or territory, not from these national rounds.', inputs: AU_INPUTS },
   CA: { id: 'CA', countryId: 'CA', name: 'Canada, Express Entry Comprehensive Ranking System', max: 1200, passMark: null, passNote: 'There is no fixed pass mark. Every round invites down to its own cut-off score.', inputs: CA_INPUTS },
   GB: { id: 'GB', countryId: 'GB', name: 'United Kingdom, Skilled Worker points', max: 80, passMark: 70, passNote: '70 points are needed, 50 of them from the required items.', inputs: GB_INPUTS },
   DE: { id: 'DE', countryId: 'DE', name: 'Germany, Opportunity Card (Chancenkarte)', max: 14, passMark: 6, passNote: '6 points are needed, together with a recognised qualification.', inputs: DE_INPUTS },
@@ -276,7 +279,24 @@ export function cleanPointsAnswers(id: PointsSystemId, raw: unknown): PointsAnsw
   return out;
 }
 
+const run = (id: PointsSystemId, answers: PointsAnswers): PointsResult => (id === 'AU' ? calcAU(answers) : id === 'CA' ? calcCA(answers) : id === 'GB' ? calcGB(answers) : calcDE(answers));
+/** Inputs that cannot be changed on purpose (age, partner, the visa chosen), so they are never suggested. */
+const FIXED = new Set(['age', 'visa', 'spouse', 'partner', 'ties', 'shortage', 'sponsor', 'skill', 'nomination', 'sibling', 'spouseEducation', 'spouseLanguage', 'spouseWork']);
+
 export function calculatePoints(id: PointsSystemId, raw: unknown): PointsResult {
   const answers = cleanPointsAnswers(id, raw);
-  return id === 'AU' ? calcAU(answers) : id === 'CA' ? calcCA(answers) : id === 'GB' ? calcGB(answers) : calcDE(answers);
+  const base = run(id, answers);
+  const improve: PointsImprovement[] = [];
+  for (const input of SYSTEMS[id].inputs) {
+    if (FIXED.has(input.key) || (input.showIf && !input.showIf.in.includes(answers[input.showIf.key] ?? ''))) continue;
+    let best: PointsImprovement | null = null;
+    for (const o of input.options) {
+      if (o.value === answers[input.key]) continue;
+      const gain = run(id, { ...answers, [input.key]: o.value }).total - base.total;
+      if (gain > 0 && (!best || gain > best.gain)) best = { key: input.key, label: input.label, to: o.value, toLabel: o.label, gain };
+    }
+    if (best) improve.push(best);
+  }
+  improve.sort((a, b) => b.gain - a.gain);
+  return { ...base, improve: improve.slice(0, 5) };
 }

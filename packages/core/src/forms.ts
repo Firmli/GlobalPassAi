@@ -74,6 +74,17 @@ export function formStatus(def: FormDefinition, caseId: string, answers: AnswerM
 }
 
 const YES_NO = ['No', 'Yes'];
+/** Dates that describe something that has already happened. They cannot be in the future. */
+const PAST_DATES = new Set(['dob', 'passport_issue', 'marriage_date', 'rel_start', 'emp_since', 'pr_since', 'decision_date', 'child_dob', 'father_dob', 'mother_dob']);
+const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
+
+/** The earliest and latest date a date field accepts, as YYYY-MM-DD. */
+export function dateBounds(key: string, now: Date = new Date()): { min: string; max: string } {
+  const future = new Date(now); future.setFullYear(future.getFullYear() + 30);
+  const old = new Date(now); old.setFullYear(old.getFullYear() - 120);
+  return { min: key.endsWith('dob') || key === 'dob' ? isoDay(old) : '1900-01-01', max: PAST_DATES.has(key) ? isoDay(now) : isoDay(future) };
+}
+
 /** Allowed values of a choice field, or null for free text. */
 export function optionsOf(field: FormField): string[] | null {
   if (field.type === 'yn') return YES_NO;
@@ -88,6 +99,11 @@ export function validateAnswer(field: FormField, value: string): string | null {
   if (value.length > 2000) return `${field.label}: too long`;
   const options = optionsOf(field);
   if (options && !options.includes(value)) return `${field.label}: must be one of ${options.join(', ')}`;
-  if (field.type === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return `${field.label}: use the format YYYY-MM-DD`;
+  if (field.type === 'date') {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) return `${field.label}: use the format YYYY-MM-DD`;
+    const { min, max } = dateBounds(field.key);
+    if (value < min) return `${field.label}: the date cannot be before ${min}`;
+    if (value > max) return `${field.label}: the date cannot be after ${max}`;
+  }
   return null;
 }

@@ -158,6 +158,17 @@ export class PointsRound extends Base {
   @Column(DataType.BOOLEAN) declare isDemo: boolean;
 }
 
+/** A recent rule change or result for one country, shown on the points statistics page. */
+@Table({ tableName: 'points_updates', underscored: true })
+export class PointsUpdate extends Base {
+  @Column(DataType.CHAR(2)) declare countryId: string;
+  @Column(DataType.DATEONLY) declare happenedOn: string | null;
+  @Column(DataType.STRING(40)) declare period: string | null;
+  @Column(DataType.STRING(200)) declare title: string;
+  @Column(DataType.STRING(500)) declare detail: string | null;
+  @Column(DataType.STRING(300)) declare sourceUrl: string | null;
+}
+
 /** The document reader's provider and keys, set by the super admin. One row for the installation. Keys are encrypted. */
 @Table({ tableName: 'reader_settings', underscored: true })
 export class ReaderSetting extends Base {
@@ -388,4 +399,4 @@ export class VerificationRequest extends Base {
   @Column(id()) declare createdBy: string | null;
 }
 
-export const MODELS = [Tenant, User, Lawyer, Case, ClientDocument, CaseProof, PointsScore, PointsRound, ReaderSetting, ReaderUsage, AnswerRow, Consent, CaseEvent, CaseRequest, ApiKey, OAuthClient, RefreshToken, SsoConnection, AuditLog, ServiceFee, Payment, Conversation, ChatMessage, DocumentCheck, Issuer, VerificationRequest, VerificationShare];
+export const MODELS = [Tenant, User, Lawyer, Case, ClientDocument, CaseProof, PointsScore, PointsRound, PointsUpdate, ReaderSetting, ReaderUsage, AnswerRow, Consent, CaseEvent, CaseRequest, ApiKey, OAuthClient, RefreshToken, SsoConnection, AuditLog, ServiceFee, Payment, Conversation, ChatMessage, DocumentCheck, Issuer, VerificationRequest, VerificationShare];

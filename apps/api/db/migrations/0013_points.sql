@@ -28,14 +28,3 @@ CREATE TABLE points_rounds (
   updated_at DATETIME(3) NOT NULL,
   KEY ix_rounds_system (`system`, round_date)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
--- Sample rounds so the page is not empty. They are marked as demo data and can be removed by an admin.
-INSERT INTO points_rounds (id, `system`, visa, round_date, min_score, max_score, invited, note, is_demo, created_at, updated_at) VALUES
-  (UUID(), 'AU', '189', '2026-10-15', 65, 100, 200, 'Demo data', 1, NOW(3), NOW(3)),
-  (UUID(), 'AU', '189', '2026-09-17', 85, 100, 150, 'Demo data', 1, NOW(3), NOW(3)),
-  (UUID(), 'AU', '190', '2026-10-15', 70, 100, 300, 'Demo data', 1, NOW(3), NOW(3)),
-  (UUID(), 'AU', '491', '2026-10-15', 65, 100, 250, 'Demo data', 1, NOW(3), NOW(3)),
-  (UUID(), 'CA', NULL, '2026-12-14', 367, NULL, 3000, 'Demo data. General draw.', 1, NOW(3), NOW(3)),
-  (UUID(), 'CA', NULL, '2026-11-30', 372, NULL, 2500, 'Demo data. General draw.', 1, NOW(3), NOW(3)),
-  (UUID(), 'GB', NULL, '2026-11-01', 70, NULL, NULL, 'Demo data. Fixed 70 points, no rounds.', 1, NOW(3), NOW(3)),
-  (UUID(), 'DE', NULL, '2026-11-01', 6, NULL, NULL, 'Demo data. Fixed 6 points, no rounds.', 1, NOW(3), NOW(3));

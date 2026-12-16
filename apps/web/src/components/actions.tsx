@@ -26,7 +26,8 @@ export function JumpButton({ targetId, fallbackHref, className, children }: { ta
 
 export function NavLink({ href, children }: { href: string; children: ReactNode }) {
   const pathname = usePathname();
-  const active = pathname === href || pathname.startsWith(`${href}/`);
+  // /points has a sibling menu item below it (/points/stats), so it must match exactly or both would be highlighted.
+  const active = pathname === href || (href !== '/points' && pathname.startsWith(`${href}/`));
   return (
     <Link href={href} aria-current={active ? 'page' : undefined}>
       {children}

@@ -62,7 +62,8 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
   const required = fields.filter(req);
   /** A choice answer whose text is not one of the listed options (for example read from a document) shows as empty in the list, so it counts as unanswered. */
   const offList = (f: FormField): boolean => !!f.options && !!values[f.key]?.trim() && !f.options.includes(values[f.key]!);
-  const missing = required.filter((f) => !values[f.key]?.trim() || offList(f));
+  const outOfRange = (f: FormField): boolean => f.type === 'date' && !!values[f.key] && ((!!f.min && values[f.key]! < f.min) || (!!f.max && values[f.key]! > f.max));
+  const missing = required.filter((f) => !values[f.key]?.trim() || offList(f) || outOfRange(f));
   const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== stored[k]));
   const dirty = Object.keys(changed).length > 0;
   const complete = savedNow && !dirty;
@@ -131,7 +132,8 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
     const id = `f-${f.key}`;
     const value = values[f.key] ?? '';
     const off = offList(f);
-    const invalid = touched && req(f) && (!value.trim() || off);
+    const badDate = f.type === 'date' && !!value && ((!!f.min && value < f.min) || (!!f.max && value > f.max));
+    const invalid = (touched && req(f) && (!value.trim() || off)) || badDate;
     if (f.type === 'check') {
       return (
         <label key={f.key} className="pf wide pcheck">
@@ -142,7 +144,8 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
     }
     const common = { id, name: f.key, value, disabled: !editable, 'aria-invalid': invalid || undefined, 'aria-required': req(f) || undefined };
     const fromDocument = !!f.source && f.source !== 'client' && !f.confirmed && value === f.value;
-    const mark = off ? <em className="chk">{`Read "${value}" from a document. Choose from the list.`}</em>
+    const mark = badDate ? <em className="chk">{f.max && value > f.max ? 'This date is too late.' : 'This date is too early.'} Check the year.</em>
+      : off ? <em className="chk">{`Read "${value}" from a document. Choose from the list.`}</em>
       : !value ? (req(f) ? (invalid ? <em className="chk">Required</em> : null) : <em>Optional</em>)
       : fromDocument ? <em className="chk">{f.source === 'account' ? 'Check, from your account' : 'Check, read from a document'}</em>
       : value === stored[f.key] ? <em className="ok">Confirmed</em> : null;
@@ -157,7 +160,7 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
         ) : f.type === 'area' ? (
           <textarea {...common} rows={2} maxLength={2000} onChange={(e) => set(f.key, e.target.value)} />
         ) : (
-          <input {...common} type={f.type === 'date' ? 'date' : 'text'} maxLength={2000} autoComplete="off" onChange={(e) => set(f.key, e.target.value)} />
+          <input {...common} type={f.type === 'date' ? 'date' : 'text'} min={f.min} max={f.max} maxLength={2000} autoComplete="off" onChange={(e) => set(f.key, e.target.value)} />
         )}
         {/* The note (Required, Optional, Check, Confirmed) always has its own line under the box. The label takes the spare height, so boxes line up across a row however long the labels are. */}
         {mark ?? <em className="none" aria-hidden="true" />}

@@ -102,7 +102,7 @@ export interface CaseView {
   createdAt: string; submittedAt: string | null; filedAt: string | null; updatedAt: string;
 }
 
-export interface FormField { key: string; label: string; type: string; required: boolean; requiredIf: { key: string; value: string } | null; options: string[] | null; value: string; confirmed: boolean; source: string | null }
+export interface FormField { key: string; label: string; type: string; required: boolean; requiredIf: { key: string; value: string } | null; min?: string; max?: string; options: string[] | null; value: string; confirmed: boolean; source: string | null }
 export interface FormView {
   code: string; title: string; authority: string; officialUrl: string | null; online: boolean; appointment: boolean; countryId: string; locked: boolean;
   status: FormState; previous: string | null; next: string | null;
