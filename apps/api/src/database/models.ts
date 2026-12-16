@@ -1,13 +1,14 @@
 import type { CaseStatus, CountryId, Currency, Role, Scope } from '@firmli/visa-core';
-import { BelongsTo, Column, DataType, Default, ForeignKey, Model, PrimaryKey, Table } from 'sequelize-typescript';
+import { BelongsTo, Column, CreatedAt, DataType, Default, ForeignKey, Model, PrimaryKey, Table, UpdatedAt } from 'sequelize-typescript';
 
 const id = () => DataType.CHAR(36);
 
 /** Base for every table: UUID primary key, snake_case columns, created_at / updated_at. */
 abstract class Base<T extends object = any> extends Model<T, Partial<T>> {
   @PrimaryKey @Default(DataType.UUIDV4) @Column(id()) declare id: string;
-  declare createdAt: Date;
-  declare updatedAt: Date;
+  /** Milliseconds are kept: a question and its answer saved in the same second still sort in order. */
+  @CreatedAt @Column(DataType.DATE(3)) declare createdAt: Date;
+  @UpdatedAt @Column(DataType.DATE(3)) declare updatedAt: Date;
 }
 
 @Table({ tableName: 'tenants', underscored: true })
@@ -84,6 +85,8 @@ export class ClientDocument extends Base {
   @Column(DataType.JSON) declare readValues: Record<string, string> | null;
   @Column(DataType.DATE(3)) declare readAt: Date | null;
   @Column(DataType.STRING(255)) declare readNote: string | null;
+  /** The student confirmed this file as final. It is locked from then on, until a reviewer rejects it. */
+  @Column(DataType.DATE(3)) declare confirmedAt: Date | null;
 }
 
 @Table({ tableName: 'answers', underscored: true })
@@ -114,6 +117,69 @@ export class CaseEvent extends Base {
   @Column(DataType.STRING(500)) declare text: string;
   @Column(DataType.STRING(16)) declare actorKind: string;
   @Column(id()) declare actorId: string | null;
+}
+
+/** Proof that the application was submitted to the authority. Uploaded by the lawyer or the team; the student and the agent can open it. */
+@Table({ tableName: 'case_proofs', underscored: true })
+export class CaseProof extends Base {
+  @Column(id()) declare tenantId: string;
+  @Column(id()) declare caseId: string;
+  @Column(DataType.STRING(255)) declare fileName: string;
+  @Column(DataType.STRING(100)) declare mime: string;
+  @Column(DataType.INTEGER.UNSIGNED) declare size: number;
+  @Column(DataType.CHAR(64)) declare sha256: string;
+  @Column(DataType.STRING(255)) declare storageKey: string;
+  @Column(DataType.STRING(300)) declare note: string | null;
+  @Column(id()) declare uploadedBy: string | null;
+  @Column(DataType.STRING(160)) declare uploadedByName: string;
+}
+
+/** A student's saved points score for one points system (AU, CA, GB or DE). */
+@Table({ tableName: 'points_scores', underscored: true })
+export class PointsScore extends Base {
+  @Column(id()) declare tenantId: string;
+  @Column(id()) declare clientId: string;
+  @Column(DataType.CHAR(2)) declare system: string;
+  @Column(DataType.INTEGER) declare score: number;
+  @Column(DataType.JSON) declare answers: Record<string, string>;
+  @Column(id()) declare savedBy: string | null;
+}
+
+/** One invitation round (or fixed pass mark) shown on the points statistics page. Rows marked demo are sample data. */
+@Table({ tableName: 'points_rounds', underscored: true })
+export class PointsRound extends Base {
+  @Column(DataType.CHAR(2)) declare system: string;
+  @Column(DataType.STRING(16)) declare visa: string | null;
+  @Column(DataType.DATEONLY) declare roundDate: string;
+  @Column(DataType.INTEGER) declare minScore: number;
+  @Column(DataType.INTEGER) declare maxScore: number | null;
+  @Column(DataType.INTEGER.UNSIGNED) declare invited: number | null;
+  @Column(DataType.STRING(200)) declare note: string | null;
+  @Column(DataType.BOOLEAN) declare isDemo: boolean;
+}
+
+/** The document reader's provider and keys, set by the super admin. One row for the installation. Keys are encrypted. */
+@Table({ tableName: 'reader_settings', underscored: true })
+export class ReaderSetting extends Base {
+  @Column(DataType.STRING(16)) declare provider: string;
+  @Column(DataType.TEXT) declare openaiKeyEnc: string | null;
+  @Column(DataType.TEXT) declare anthropicKeyEnc: string | null;
+  @Column(DataType.STRING(64)) declare model: string | null;
+  @Column(DataType.INTEGER.UNSIGNED) declare tokenBudget: number | null;
+  @Column(id()) declare updatedBy: string | null;
+}
+
+/** One attempt to read a document: what was used, or why it failed. */
+@Table({ tableName: 'reader_usage', underscored: true })
+export class ReaderUsage extends Base {
+  @Column(id()) declare tenantId: string;
+  @Column(DataType.STRING(64)) declare docKey: string;
+  @Column(DataType.STRING(16)) declare provider: string;
+  @Column(DataType.STRING(64)) declare model: string;
+  @Column(DataType.BOOLEAN) declare ok: boolean;
+  @Column(DataType.STRING(24)) declare errorKind: string | null;
+  @Column(DataType.INTEGER.UNSIGNED) declare inputTokens: number | null;
+  @Column(DataType.INTEGER.UNSIGNED) declare outputTokens: number | null;
 }
 
 @Table({ tableName: 'case_requests', underscored: true })
@@ -322,4 +388,4 @@ export class VerificationRequest extends Base {
   @Column(id()) declare createdBy: string | null;
 }
 
-export const MODELS = [Tenant, User, Lawyer, Case, ClientDocument, AnswerRow, Consent, CaseEvent, CaseRequest, ApiKey, OAuthClient, RefreshToken, SsoConnection, AuditLog, ServiceFee, Payment, Conversation, ChatMessage, DocumentCheck, Issuer, VerificationRequest, VerificationShare];
+export const MODELS = [Tenant, User, Lawyer, Case, ClientDocument, CaseProof, PointsScore, PointsRound, ReaderSetting, ReaderUsage, AnswerRow, Consent, CaseEvent, CaseRequest, ApiKey, OAuthClient, RefreshToken, SsoConnection, AuditLog, ServiceFee, Payment, Conversation, ChatMessage, DocumentCheck, Issuer, VerificationRequest, VerificationShare];

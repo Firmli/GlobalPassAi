@@ -5,6 +5,7 @@ import { CasesService } from '../cases/cases.service';
 import { AuditService } from '../common/audit.service';
 import { isAdmin, type Principal } from '../common/principal';
 import { env } from '../config/env';
+import { Op } from 'sequelize';
 import { CaseEvent, Payment } from '../database/models';
 import { createProvider, type PaymentProvider, type ProviderResult } from './providers';
 
@@ -22,6 +23,27 @@ export class PaymentsService {
     private readonly audit: AuditService,
     private readonly notify: NotifyService,
   ) {}
+
+  /**
+   * Every payment on the applications the caller can see, newest first: a student's own, an agent's students', or all for staff.
+   * studentId narrows it to one student. Attempts that never completed are listed too, so nothing looks missing.
+   */
+  async history(p: Principal, studentId?: string) {
+    const { items } = await this.cases.list(p, { pageSize: 100, ...(studentId ? { clientId: studentId } : {}) });
+    const byCase = new Map(items.map((c) => [c.id, c]));
+    const rows = byCase.size ? await this.payments.findAll({ where: { tenantId: p.tenantId, caseId: { [Op.in]: [...byCase.keys()] } }, order: [['createdAt', 'DESC']], limit: 500 }) : [];
+    const list = rows.map((r) => {
+      const c = byCase.get(r.caseId)!;
+      return {
+        id: r.id, caseId: r.caseId, service: c.serviceName, studentId: c.client.id, student: c.client.name, currency: r.currency,
+        government: r.governmentMinor, processing: r.processingMinor, total: r.amountMinor, status: r.status, via: r.provider, note: r.note, paidAt: r.paidAt, createdAt: r.createdAt,
+      };
+    });
+    const paid = list.filter((x) => x.status === 'paid');
+    const totals: Record<string, number> = {};
+    for (const x of paid) totals[x.currency] = (totals[x.currency] ?? 0) + x.total;
+    return { items: list, totals, paidCount: paid.length };
+  }
 
   /** Fees and payment state of a case, for anyone who may see the case. */
   async state(p: Principal, caseId: string) {

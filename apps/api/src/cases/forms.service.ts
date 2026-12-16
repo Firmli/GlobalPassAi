@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
-import { answerFor, catalog, clientForms, formDefinition, formStatus, optionsOf, scopedKey, validateAnswer, type FormDefinition, type FormField } from '@firmli/visa-core';
+import { answerFor, catalog, clientForms, formDefinition, formStatus, isRequired, optionsOf, scopedKey, validateAnswer, type FormDefinition, type FormField } from '@firmli/visa-core';
 import { Sequelize } from 'sequelize-typescript';
 import type { Principal } from '../common/principal';
 import { AnswerRow, Case } from '../database/models';
@@ -45,7 +45,7 @@ export class FormsService {
         id: s.id, title: s.title,
         fields: s.fields.map((f) => {
           const a = answerFor(f, c.row.id, map);
-          return { key: f.key, label: f.label, type: f.type, required: f.required, options: optionsOf(f), value: a?.value ?? '', confirmed: a?.confirmed ?? false, source: a?.source ?? null };
+          return { key: f.key, label: f.label, type: f.type, required: f.required, requiredIf: f.requiredIf ?? null, options: optionsOf(f), value: a?.value ?? '', confirmed: a?.confirmed ?? false, source: a?.source ?? null };
         }),
       })),
     };
@@ -85,7 +85,8 @@ export class FormsService {
     const c = await this.cases.loadEditable(p, caseId);
     const def = this.definition(c, code);
     const map = await this.cases.answerMap(c.row);
-    const missing = def.fields.filter((f) => f.required && !answerFor(f, c.row.id, map)?.value).map((f) => f.label);
+    const valueOf = (k: string): string | undefined => { const d = def.fields.find((x) => x.key === k); return d ? answerFor(d, c.row.id, map)?.value : undefined; };
+    const missing = def.fields.filter((f) => isRequired(f, valueOf) && !answerFor(f, c.row.id, map)?.value).map((f) => f.label);
     if (missing.length) throw new UnprocessableEntityException({ message: `${missing.length} required answer(s) missing. The form is not saved.`, missing });
 
     await this.sequelize.transaction(async (transaction) => {

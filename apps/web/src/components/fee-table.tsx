@@ -1,5 +1,6 @@
 'use client';
 
+import { Select } from './select';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { call, RequestError } from '@/lib/client';
@@ -125,7 +126,7 @@ export function FeeTable({ items }: { items: FeeItem[] }) {
               </small>
             </div>
             <label><span className="sr">Currency for {name}</span>
-              <select className="fin" value={v.currency} onChange={(e) => edit(fee, { currency: e.target.value })}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select>
+              <Select value={v.currency} aria-label="Currency" options={CURRENCIES} onChange={(c) => edit(fee, { currency: c })} />
             </label>
             <label><span className="sr">Government fee for {name}</span><input className="fin num" inputMode="decimal" value={v.government} onChange={(e) => edit(fee, { government: e.target.value })} aria-invalid={g === null} /></label>
             <label><span className="sr">Processing fee for {name}</span><input className="fin num" inputMode="decimal" value={v.processing} onChange={(e) => edit(fee, { processing: e.target.value })} aria-invalid={p === null} /></label>

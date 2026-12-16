@@ -8,3 +8,6 @@ export * from './reading';
 export * from './verification';
 export * from './profile';
 export * from './emails';
+export * from './phone';
+export * from './password';
+export * from './points';

@@ -21,8 +21,15 @@ export default async function FormPage({ params }: { params: Promise<{ id: strin
   const [me, form, c] = await Promise.all([api<Me>('/auth/me'), api<FormView>(`/cases/${id}/forms/${encodeURIComponent(code)}`), api<CaseView>(`/cases/${id}`)]);
   const mine = clientForms(c).filter((f) => !f.skipped);
   const position = Math.max(1, mine.findIndex((f) => f.code === form.code) + 1);
+  const feeders = c.documents.filter((d) => d.file && d.read.fills);
   return (
-    // The key resets the editor's state when moving to another form.
+    <>
+      {c.reading.enabled ? null : (
+        <p className="note" role="status" style={{ marginBottom: 14 }}>
+          Filling forms from your documents is switched off on this installation, so the answers have to be typed.{feeders.length ? ` ${feeders.map((d) => d.name).join(", ")} would fill some of them once it is on.` : ""}
+        </p>
+      )}
+      {/* The key resets the editor's state when moving to another form. */}
     <FormEditor
       key={form.code}
       caseId={id}
@@ -37,5 +44,6 @@ export default async function FormPage({ params }: { params: Promise<{ id: strin
       consentSigned={!!c.consent}
       lawyer={c.lawyer}
     />
+    </>
   );
 }

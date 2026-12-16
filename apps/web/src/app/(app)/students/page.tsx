@@ -47,9 +47,9 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
           fields={[
             { name: 'name', label: 'Full name, as on the passport', required: true, minLength: 2, maxLength: 160 },
             { name: 'email', label: 'Student email', type: 'email', required: true },
-            { name: 'phone', label: 'Mobile number', required: true, maxLength: 24, hint: 'With the country code, for example +91 98765 43210.' },
+            { name: 'phone', label: 'Mobile number', type: 'phone', required: true },
             { name: 'nationality', label: 'Nationality', type: 'select', required: true, options: NATIONALITIES.map(([value, label]) => ({ value, label })) },
-            { name: 'password', label: 'First password for the student', type: 'password', required: true, minLength: 12, maxLength: 128, autoComplete: 'new-password', hint: 'At least 12 characters. Give it to the student: they sign in with it to sign the consent.' },
+            { name: 'password', label: 'First password for the student', type: 'password', required: true, rules: true, autoComplete: 'new-password' },
           ]} />
       </details>
       <div className="stats">
@@ -82,6 +82,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Pro
                     {n ? <span className="tag warn">{n} need action</span> : null}
                     <span className="tag">{apps.length ? count(apps.length, 'application') : 'No application yet'}</span>
                     <Link className="btn ghost sm" href={`/profile?student=${s.id}`}>Profile</Link>
+                    <Link className="btn ghost sm" href={`/payments?student=${s.id}`}>Payments</Link>
                     <Link className={`btn ${apps.length ? 'ghost' : ''} sm`} href={`/services?student=${s.id}`}>New application</Link>
                   </div>
                 </div>

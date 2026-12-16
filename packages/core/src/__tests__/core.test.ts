@@ -9,7 +9,7 @@ const study = getService('study')!;
 const pgwp = getService('pgwp')!;
 
 test('catalogue is internally consistent', () => {
-  assert.equal(catalog.services.length, 124);
+  assert.equal(catalog.services.length, 126);
   for (const s of catalog.services) {
     for (const k of [...s.required, ...s.optional]) assert.ok(catalog.documents[k], `${s.id}: unknown document ${k}`);
     for (const f of s.forms) assert.ok(catalog.forms[f], `${s.id}: unknown form ${f}`);
@@ -198,4 +198,62 @@ test('emails: every template renders, escapes values and drops empty slots', asy
   const receipt = renderEmail('payment_receipt', { 'first name': 'Alex', 'government fee': 'CAD 150.00', total: 'CAD 250.00', date: '2026-12-14' });
   assert.ok(receipt.text.includes('Government fee: CAD 150.00') && !receipt.text.includes('Processing fee') && !receipt.text.includes('Payment reference'));
   assert.equal(renderEmail('welcome', { 'first name': 'A\r\nBcc: x@example.com' }).text.includes('\nBcc'), false);
+});
+
+test('phoneProblem enforces the country code and per-country rules', async () => {
+  const { phoneProblem, splitPhone } = await import('../phone');
+  assert.equal(phoneProblem('+91 98765 43210'), null);
+  assert.equal(phoneProblem('+919876543210'), null);
+  assert.equal(phoneProblem('+1 (415) 555-0132'), null);
+  assert.equal(phoneProblem('+44 7911 123456'), null);
+  assert.ok(phoneProblem('9876543210'), 'country code is required');
+  assert.ok(phoneProblem('+91 12345 67890'), 'Indian mobiles start with 6-9');
+  assert.ok(phoneProblem('+91 98765'), 'too short');
+  assert.ok(phoneProblem('+1 115 555 0132'), 'NANP area codes do not start with 0 or 1');
+  assert.ok(phoneProblem('+999 123456789'), 'unknown country code');
+  assert.ok(phoneProblem('+44 79111234567890'), 'over 15 digits');
+  assert.ok(phoneProblem('+91 98765 abcde'), 'letters');
+  assert.deepEqual(splitPhone('+1868 5551234'), { dial: '1868', national: '5551234' });
+});
+
+test('passwordProblems enforces length and character classes', async () => {
+  const { passwordProblems } = await import('../password');
+  assert.deepEqual(passwordProblems('Abcdef1!'), []);
+  assert.deepEqual(passwordProblems('Abcdefghij1!Abcdefghij1!Abcdefgh1!'.slice(0, 32)), []);
+  assert.ok(passwordProblems('Abc1!').length, 'too short');
+  assert.ok(passwordProblems('A'.repeat(33) + 'a1!').length, 'too long');
+  assert.ok(passwordProblems('abcdefg1!').length, 'no uppercase');
+  assert.ok(passwordProblems('ABCDEFG1!').length, 'no lowercase');
+  assert.ok(passwordProblems('Abcdefgh!').length, 'no number');
+  assert.ok(passwordProblems('Abcdefg12').length, 'no special character');
+  assert.ok(passwordProblems('Abcd efg1!').length, 'no spaces');
+});
+
+test('phone numbers follow each country\'s length', async () => {
+  const { phoneProblem, canonicalPhone } = await import('../phone');
+  assert.equal(phoneProblem('+971 50 123 4567'), null, 'UAE: 9 digits');
+  assert.ok(phoneProblem('+971 50 123 45678')?.includes('9 digits'), 'UAE: 10 is too long');
+  assert.equal(phoneProblem('+49 151 23456789'), null, 'Germany: 10 to 11');
+  assert.ok(phoneProblem('+49 151 234')?.includes('10 to 11 digits'), 'Germany: too short');
+  assert.equal(phoneProblem('+86 138 0013 8000'), null, 'China: 11');
+  assert.ok(phoneProblem('+86 138 0013 800')?.includes('11 digits'), 'China: 10 is too short');
+  assert.equal(phoneProblem('+44 07911 123456'), null, 'a home 0 in front is accepted');
+  assert.equal(canonicalPhone('+44 (0) 7911 123456'.replace('(0) ', '0')), '+447911123456', 'and dropped when stored');
+  assert.equal(canonicalPhone('+91 98765 43210'), '+919876543210');
+});
+
+test('points: Australia, Canada, United Kingdom and Germany', async () => {
+  const { calculatePoints } = await import('../points');
+  // 30 age + 0 english + 0 work + 15 bachelor + 10 single = 55, 190 nomination adds 5
+  const au = calculatePoints('AU', { visa: '190', age: '25-32', english: 'competent', education: 'bachelor', partner: 'single' });
+  assert.equal(au.total, 60);
+  assert.equal(au.passes, false);
+  assert.equal(calculatePoints('AU', { visa: '491', age: '25-32', english: 'superior', education: 'bachelor', partner: 'single' }).total, 90);
+  // a 29 year old single applicant with a bachelor degree and CLB 9 everywhere: 110 + 120 + 124 = 354, plus transferability 25
+  const ca = calculatePoints('CA', { age: '29', education: '4', speaking: '9', listening: '9', reading: '9', writing: '9', second: '0', cdnWork: '0', foreignWork: '0' });
+  assert.equal(ca.total, 110 + 120 + 124 + 25);
+  assert.equal(ca.passes, null);
+  assert.equal(calculatePoints('GB', {}).total, 70);
+  assert.equal(calculatePoints('GB', { sponsor: 'no' }).passes, false);
+  assert.equal(calculatePoints('DE', { german: 'B2', english: 'yes', age: '35', experience: '2' }).total, 8);
 });

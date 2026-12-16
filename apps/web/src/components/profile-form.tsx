@@ -1,5 +1,6 @@
 'use client';
 
+import { Select } from './select';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { call, RequestError } from '@/lib/client';
@@ -43,10 +44,7 @@ export function ProfileForm({ profile, clientId }: { profile: Profile; clientId?
               <div className="field" key={f.key}>
                 <label htmlFor={`pf-${f.key}`}>{f.label}</label>
                 {f.options ? (
-                  <select id={`pf-${f.key}`} name={f.key} defaultValue={f.value}>
-                    <option value="">Choose</option>
-                    {f.options.map((o) => <option key={o} value={o}>{o}</option>)}
-                  </select>
+                  <Select id={`pf-${f.key}`} name={f.key} defaultValue={f.value} options={f.options} clearable placeholder="Choose" />
                 ) : <input id={`pf-${f.key}`} name={f.key} type={f.type === 'date' ? 'date' : 'text'} defaultValue={f.value} maxLength={2000} autoComplete="off" />}
                 {f.value && !f.confirmed ? <small className="muted">Read from an uploaded document. Check it.</small> : null}
               </div>

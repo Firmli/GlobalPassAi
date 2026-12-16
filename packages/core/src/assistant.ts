@@ -56,7 +56,8 @@ const STATUS_TEXT: Record<CaseStatus, string> = {
 };
 
 const money = (minor: number, currency: string): string => `${currency} ${(minor / 100).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const serviceHref = (s: Service): string => `/services/${encodeURIComponent(s.id)}`;
+/** Where a link lands on the service page: the top, the fees, or the document checklist, scrolled into view. */
+const serviceHref = (s: Service, part: 'overview' | 'fees' | 'documents' = 'overview'): string => `/services/${encodeURIComponent(s.id)}${part === 'documents' ? '?tab=docs' : ''}#${part}`;
 const label = (s: Service): string => `${getCountry(s.countryId)?.name ?? s.countryId}: ${s.name}`;
 const has = (text: string, pattern: RegExp): boolean => pattern.test(text);
 
@@ -137,10 +138,10 @@ export function assistantReply(input: string, ctx: AssistantContext): AssistantR
     return reply(`Which service do you mean? Tell me the country and the purpose, for example "student visa for Canada".`, { chips: ['Study in Canada', 'Visit the UK', 'Work in Australia'] });
   }
   if (asksFee && service) {
-    return reply(feeText(service, ctx.fees[service.id]), { links: [{ label: `Open: ${service.name}`, href: serviceHref(service) }], chips: ['What documents do I need?', 'How do I pay?', 'Talk to the team'] });
+    return reply(feeText(service, ctx.fees[service.id]), { links: [{ label: `See the fees for ${service.name}`, href: serviceHref(service, 'fees') }], chips: ['What documents do I need?', 'How do I pay?', 'Talk to the team'] });
   }
   if (asksDocs && service) {
-    return reply(documentsText(service, ctx.nationality), { links: [{ label: `Open the full checklist`, href: serviceHref(service) }], chips: ['What are the fees?', 'Talk to the team'] });
+    return reply(documentsText(service, ctx.nationality), { links: [{ label: `Open the full checklist`, href: serviceHref(service, 'documents') }], chips: ['What are the fees?', 'Talk to the team'] });
   }
   if (unsure) {
     return reply('Which country are you going to? Here is the closest service in each.', { links: spread.map((s) => ({ label: label(s), href: serviceHref(s) })), chips: ['Talk to the team'], serviceId: remembered?.id ?? null });

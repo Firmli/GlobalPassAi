@@ -1,7 +1,7 @@
 import { NotifyService } from '../mail/notify.service';
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, Logger, NotFoundException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
-import { autoChecks, catalog, getCountry, getService, ISSUER_KINDS, renderEmail, serviceFor, verifyMethod, type IssuerKind, type Service } from '@firmli/visa-core';
+import { autoChecks, canAskIssuer, catalog, getCountry, getService, ISSUER_KINDS, renderEmail, serviceFor, verifyMethod, type IssuerKind, type Service } from '@firmli/visa-core';
 import { createHash, randomBytes } from 'node:crypto';
 import { Op } from 'sequelize';
 import { isAdmin, isClientSide, type Principal } from '../common/principal';
@@ -60,6 +60,54 @@ export class VerificationService {
     const old = await this.checks.findOne({ where: { tenantId: doc.tenantId, clientId: doc.clientId, docKey: doc.docKey } });
     if (old?.evidenceKey) await this.storage.remove(old.evidenceKey).catch(() => undefined);
     await this.checks.upsert({ tenantId: doc.tenantId, clientId: doc.clientId, docKey: doc.docKey, sha256: doc.sha256, ...values, evidenceKey: null, evidenceName: null, evidenceMime: null, evidenceSize: null });
+  }
+
+  // ---------- on upload, and rejection ----------
+
+  /**
+   * Runs after a file has been read. Asks whoever issued the document to confirm it, with nothing for the student to do.
+   * An issuer already in the directory gets the email at once. An address found only on the document waits for staff to confirm it.
+   * With no issuer found, the document stays "not verified" in the staff queue. Never throws.
+   */
+  async autoAsk(caseId: string, docKey: string): Promise<void> {
+    try {
+      const row = await this.caseRows.findByPk(caseId);
+      const doc = row ? await this.documents.findOne({ where: { tenantId: row.tenantId, clientId: row.clientId, docKey } }) : null;
+      if (!row || !doc || doc.readStatus !== 'done' || !canAskIssuer(docKey, row.countryId)) return;
+      const open = await this.requests.count({ where: { tenantId: row.tenantId, clientId: row.clientId, docKey, sha256: doc.sha256, status: { [Op.in]: ['draft', 'sent'] } } });
+      if (open) return;
+      const name = doc.readValues?._issuer_name ?? '';
+      const email = doc.readValues?._issuer_email ?? '';
+      const known = (email && (await this.issuers.findOne({ where: { tenantId: row.tenantId, email } }))) || (name && (await this.issuers.findOne({ where: { tenantId: row.tenantId, name } }))) || null;
+      const to = known?.email ?? email;
+      if (!to) return;
+      const request = await this.requests.create({
+        tenantId: row.tenantId, clientId: row.clientId, caseId: row.id, docKey, sha256: doc.sha256,
+        issuerKind: known?.kind ?? 'other', issuerName: known?.name ?? (name || to), issuerEmail: to, reference: null, trusted: !!known, status: 'draft', createdBy: null,
+      });
+      await this.events.create({ tenantId: row.tenantId, caseId: row.id, eventKey: 'verify', text: `Confirmation of ${docName(docKey)} requested from ${request.issuerName} automatically`.slice(0, 500), actorKind: 'system', actorId: null });
+      if (known) await this.deliver(request, row);
+    } catch (err) {
+      this.logger.warn(`Automatic request for ${docKey} failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+    }
+  }
+
+  /**
+   * Anyone on the case except the student rejects a document with a reason. The student is told, the file is unlocked for replacing,
+   * and the application is on hold until a new file is uploaded and passes. A case already with the lawyer goes back to the student.
+   */
+  async reject(p: Principal, caseId: string, docKey: string, note: string) {
+    if (p.kind === 'user' && p.role === 'client') throw new ForbiddenException('Documents are rejected by your agent, the team or the lawyer, not by the student.');
+    const c = await this.cases.load(p, caseId);
+    const doc = await this.document(c, docKey);
+    const me = await this.users.findOne({ where: { id: p.id, tenantId: p.tenantId } });
+    await this.setCheck(doc, { result: 'rejected', method: verifyMethod(docKey, c.row.countryId).id, reference: null, note, checkedBy: p.id, checkedByName: me?.name ?? 'Reviewer' });
+    await doc.update({ confirmedAt: null });
+    await this.requests.update({ status: 'cancelled', tokenHash: null }, { where: { tenantId: doc.tenantId, clientId: doc.clientId, docKey, status: { [Op.in]: ['draft', 'sent'] } } });
+    if (c.row.status === 'in_review') await this.caseRows.update({ status: 'changes_requested' }, { where: { id: c.row.id, tenantId: c.row.tenantId, status: 'in_review' } });
+    await this.cases.log(c.row, p, 'verify', `${docName(docKey)} rejected: ${note}`);
+    void this.notify.documentChecked(c.row.id, c.row.tenantId, docKey, 'rejected', note, false);
+    return this.cases.view(p, caseId);
   }
 
   // ---------- staff ----------
@@ -145,7 +193,7 @@ export class VerificationService {
       this.checks.findOne({ where: { tenantId, clientId, docKey } }),
     ]);
     if (!doc || !check?.evidenceKey || check.sha256 !== doc.sha256) throw new NotFoundException('No evidence is attached to this document.');
-    return { fileName: check.evidenceName ?? 'evidence', mime: check.evidenceMime ?? 'application/octet-stream', stream: this.storage.get(check.evidenceKey) };
+    return { fileName: check.evidenceName ?? 'evidence', mime: check.evidenceMime ?? 'application/octet-stream', stream: await this.storage.get(check.evidenceKey) };
   }
 
   async openEvidence(p: Principal, caseId: string, docKey: string) {
@@ -213,7 +261,7 @@ export class VerificationService {
     if (kind === 'evidence') return this.evidenceOf(row.tenantId, row.clientId, docKey);
     const doc = await this.documents.findOne({ where: { tenantId: row.tenantId, clientId: row.clientId, docKey } });
     if (!doc) throw new NotFoundException('Not found.');
-    return { fileName: doc.fileName, mime: doc.mime, stream: this.storage.get(doc.storageKey) };
+    return { fileName: doc.fileName, mime: doc.mime, stream: await this.storage.get(doc.storageKey) };
   }
 
   /** Open applications with documents still to verify, oldest first. */
@@ -358,7 +406,7 @@ export class VerificationService {
 
   async file(token: string) {
     const { doc } = await this.byToken(token);
-    return { row: doc, stream: this.storage.get(doc.storageKey) };
+    return { row: doc, stream: await this.storage.get(doc.storageKey) };
   }
 
   /** Records the issuer's answer. A denial rejects the document. A confirmation verifies it once no other request for it is open. */

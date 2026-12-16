@@ -1,8 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { Select } from './select';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { call, RequestError } from '@/lib/client';
 import type { FormField, FormView, LawyerInfo } from '@/lib/types';
 import { ErrorNote } from './actions';
@@ -51,12 +52,17 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
   const [message, setMessage] = useState('');
   const [touched, setTouched] = useState(false);
   const [savedNow, setSavedNow] = useState(form.status.complete);
+  const verifyRef = useRef<HTMLDialogElement>(null);
 
   const locked = form.locked;
   const editable = canEdit && !locked;
   const fields = form.sections.flatMap((s) => s.fields);
-  const required = fields.filter((f) => f.required);
-  const missing = required.filter((f) => !values[f.key]?.trim());
+  /** A field can be required only while another answer is Yes (for example the national identity document). */
+  const req = (f: FormField): boolean => (f.requiredIf ? values[f.requiredIf.key] === f.requiredIf.value : f.required);
+  const required = fields.filter(req);
+  /** A choice answer whose text is not one of the listed options (for example read from a document) shows as empty in the list, so it counts as unanswered. */
+  const offList = (f: FormField): boolean => !!f.options && !!values[f.key]?.trim() && !f.options.includes(values[f.key]!);
+  const missing = required.filter((f) => !values[f.key]?.trim() || offList(f));
   const changed = Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== stored[k]));
   const dirty = Object.keys(changed).length > 0;
   const complete = savedNow && !dirty;
@@ -67,6 +73,19 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
     setValues((v) => ({ ...v, [key]: value }));
     setMessage('');
   };
+
+  /** Filled answers the client has not checked yet: read from documents or taken from the account. */
+  const unchecked = fields.filter((f) => !!f.source && f.source !== 'client' && !f.confirmed && !!values[f.key]?.trim() && !offList(f) && values[f.key] === f.value);
+  const filled = fields.filter((f) => !!values[f.key]?.trim() && !offList(f));
+  /** Pressing Save form: any filled answer is shown for a last check before anything is stored. */
+  function requestSave(): void {
+    // Only a fully answered form is verified. With required answers missing, saving just reports what is missing.
+    if (filled.length === 0 || missing.length > 0) {
+      void save();
+      return;
+    }
+    verifyRef.current?.showModal();
+  }
 
   async function save(): Promise<void> {
     setError(null);
@@ -111,7 +130,8 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
   function box(f: FormField, num: string) {
     const id = `f-${f.key}`;
     const value = values[f.key] ?? '';
-    const invalid = touched && f.required && !value.trim();
+    const off = offList(f);
+    const invalid = touched && req(f) && (!value.trim() || off);
     if (f.type === 'check') {
       return (
         <label key={f.key} className="pf wide pcheck">
@@ -120,28 +140,27 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
         </label>
       );
     }
-    const common = { id, name: f.key, value, disabled: !editable, 'aria-invalid': invalid || undefined, 'aria-required': f.required || undefined };
+    const common = { id, name: f.key, value, disabled: !editable, 'aria-invalid': invalid || undefined, 'aria-required': req(f) || undefined };
     const fromDocument = !!f.source && f.source !== 'client' && !f.confirmed && value === f.value;
-    const mark = !value ? (f.required ? (invalid ? <em className="chk">Required</em> : null) : <em>Optional</em>)
+    const mark = off ? <em className="chk">{`Read "${value}" from a document. Choose from the list.`}</em>
+      : !value ? (req(f) ? (invalid ? <em className="chk">Required</em> : null) : <em>Optional</em>)
       : fromDocument ? <em className="chk">{f.source === 'account' ? 'Check, from your account' : 'Check, read from a document'}</em>
       : value === stored[f.key] ? <em className="ok">Confirmed</em> : null;
     return (
       <label key={f.key} className={`pf${f.type === 'area' ? ' wide' : ''}`} htmlFor={id}>
         <span className="pl">
           {num ? <i>{num}</i> : null}
-          <span className="pt">{f.label}{f.required ? ' *' : ''}</span>
-          {mark}
+          <span className="pt">{f.label}{req(f) ? ' *' : ''}</span>
         </span>
         {f.options ? (
-          <select {...common} onChange={(e) => set(f.key, e.target.value)}>
-            <option value="">Choose</option>
-            {f.options.map((o) => <option key={o}>{o}</option>)}
-          </select>
+          <Select id={id} name={f.key} value={value} disabled={!editable} aria-invalid={invalid || undefined} aria-required={req(f) || undefined} options={f.options} clearable placeholder="Choose" onChange={(v) => set(f.key, v)} />
         ) : f.type === 'area' ? (
           <textarea {...common} rows={2} maxLength={2000} onChange={(e) => set(f.key, e.target.value)} />
         ) : (
           <input {...common} type={f.type === 'date' ? 'date' : 'text'} maxLength={2000} autoComplete="off" onChange={(e) => set(f.key, e.target.value)} />
         )}
+        {/* The note (Required, Optional, Check, Confirmed) always has its own line under the box. The label takes the spare height, so boxes line up across a row however long the labels are. */}
+        {mark ?? <em className="none" aria-hidden="true" />}
       </label>
     );
   }
@@ -165,7 +184,7 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
       noValidate
       onSubmit={(e) => {
         e.preventDefault();
-        void save();
+        requestSave();
       }}
     >
       <div className="noprint">
@@ -210,6 +229,36 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
           {form.officialUrl ? <> <a href={form.officialUrl} target="_blank" rel="noopener noreferrer">Official form ↗</a></> : null}
         </p>
       </article>
+
+      <dialog ref={verifyRef} className="confirmdlg" aria-labelledby="verify-title">
+        <div style={{ padding: 20, display: 'grid', gap: 12 }}>
+          <h3 id="verify-title" style={{ margin: 0 }}>Please verify your answers</h3>
+          <p className="muted" style={{ margin: 0 }}>
+            {unchecked.length
+              ? `${unchecked.length} answer${unchecked.length === 1 ? ' was' : 's were'} filled in for you from your documents or account. Check ${unchecked.length === 1 ? 'it' : 'them'} against the original. Saving confirms that every answer on this form is correct.`
+              : 'Check that every answer on this form is correct. Saving confirms them.'}
+          </p>
+          <div style={{ maxHeight: '45vh', overflow: 'auto', border: '1px solid #e2e8f0', borderRadius: 10 }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
+              <tbody>
+                {filled.map((f) => (
+                  <tr key={f.key} style={{ borderBottom: '1px solid #e2e8f0' }}>
+                    <td style={{ padding: '6px 10px', width: '45%' }}>{f.label}</td>
+                    <td style={{ padding: '6px 10px', fontWeight: 600, wordBreak: 'break-word' }}>
+                      {values[f.key]}
+                      {unchecked.includes(f) ? <em className="chk" style={{ marginLeft: 8, fontWeight: 400 }}>Check</em> : null}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <button type="button" className="btn ghost" onClick={() => verifyRef.current?.close()}>Go back and check</button>
+            <button type="button" className="btn" onClick={() => { verifyRef.current?.close(); void save(); }}>Yes, these are correct. Save</button>
+          </div>
+        </div>
+      </dialog>
 
       {error ? <div style={{ marginBottom: 12 }}><ErrorNote error={error} /></div> : null}
 

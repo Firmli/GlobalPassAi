@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException, PayloadTooLargeException, UnsupportedMediaTypeException } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { InjectModel } from '@nestjs/sequelize';
-import { catalog, getService, readableFields } from '@firmli/visa-core';
+import { canAskIssuer, catalog, getService, readableFields } from '@firmli/visa-core';
 import { createHash } from 'node:crypto';
 import { Op } from 'sequelize';
 import type { Principal } from '../common/principal';
@@ -35,6 +36,7 @@ export class DocumentsService {
     private readonly storage: StorageService,
     private readonly reader: ReaderService,
     private readonly checks: ChecksService,
+    private readonly moduleRef: ModuleRef,
     @InjectModel(ClientDocument) private readonly documents: typeof ClientDocument,
     @InjectModel(Case) private readonly caseRows: typeof Case,
   ) {}
@@ -53,11 +55,12 @@ export class DocumentsService {
 
     const where = { tenantId: c.row.tenantId, clientId: c.row.clientId, docKey };
     const previous = await this.documents.findOne({ where });
+    if (previous) await this.assertUnlocked(previous);
     const storageKey = await this.storage.put(c.row.tenantId, file.buffer);
     const values = { ...where, fileName: cleanName(file.originalname), mime, size: file.size, sha256: createHash('sha256').update(file.buffer).digest('hex'), storageKey, uploadedBy: p.id };
     const oldKey = previous?.storageKey;
-    const readable = this.reader.mode !== 'off' && readableFields(docKey).length > 0;
-    const reading = { readStatus: readable ? 'reading' as const : 'none' as const, readValues: null, readAt: null, readNote: null };
+    const readable = this.reader.mode !== 'off' && (readableFields(docKey).length > 0 || canAskIssuer(docKey, c.row.countryId));
+    const reading = { readStatus: readable ? 'reading' as const : 'none' as const, readValues: null, readAt: null, readNote: null, confirmedAt: null };
     const saved = previous ? await previous.update({ ...values, ...reading }) : await this.documents.create({ ...values, ...reading });
     if (oldKey) {
       await this.storage.remove(oldKey).catch(() => undefined);
@@ -65,9 +68,37 @@ export class DocumentsService {
       await this.checks.void(c.row.tenantId, c.row.clientId, docKey); // and so do its verdict and open requests
     }
     // Reading runs after the response: the upload is not held up by it, and the checklist shows "Reading" until it is done.
-    if (readable) void this.reader.read(c.row, saved, p).catch(() => undefined);
+    // Once it is read, the issuer is asked to confirm the file: nothing for the student to do.
+    if (readable) void this.reader.read(c.row, saved, p).then(async () => {
+      // Loaded when needed: the verification service imports this file for its upload helpers.
+      const { VerificationService } = await import('../verification/verification.service');
+      await this.moduleRef.get(VerificationService, { strict: false }).autoAsk(c.row.id, docKey);
+    }).catch(() => undefined);
 
     await this.cases.log(c.row, p, 'doc', `${catalog.documents[docKey]?.name ?? docKey} ${previous ? 'replaced' : 'uploaded'}`);
+    return this.cases.view(p, caseId);
+  }
+
+  /** A file the student confirmed, or that has been verified, cannot be replaced or removed. Only a rejection unlocks it. */
+  private async assertUnlocked(doc: ClientDocument): Promise<void> {
+    const status = await this.checks.statusOf(doc);
+    if (status === 'rejected') return;
+    if (doc.confirmedAt || status === 'verified') {
+      throw new ConflictException(status === 'verified' ? 'This document is verified, so it cannot be changed.' : 'You confirmed this document, so it cannot be changed. If it is rejected you can upload it again.');
+    }
+  }
+
+  /** The final confirmation by the student: this is the file to be verified and submitted. Locks it. */
+  async confirm(p: Principal, caseId: string, docKey: string) {
+    const c = await this.cases.loadEditable(p, caseId);
+    this.assertKey(c, docKey);
+    const row = await this.documents.findOne({ where: { tenantId: c.row.tenantId, clientId: c.row.clientId, docKey } });
+    if (!row) throw new NotFoundException('No file has been uploaded for this document.');
+    if ((await this.checks.statusOf(row)) === 'rejected') throw new ConflictException('This document was rejected. Upload it again.');
+    if (!row.confirmedAt) {
+      await row.update({ confirmedAt: new Date() });
+      await this.cases.log(c.row, p, 'doc', `${catalog.documents[docKey]?.name ?? docKey} confirmed as final`);
+    }
     return this.cases.view(p, caseId);
   }
 
@@ -77,7 +108,7 @@ export class DocumentsService {
     this.assertKey(c, docKey);
     const row = await this.documents.findOne({ where: { tenantId: c.row.tenantId, clientId: c.row.clientId, docKey } });
     if (!row) throw new NotFoundException('No file has been uploaded for this document.');
-    return { row, stream: this.storage.get(row.storageKey) };
+    return { row, stream: await this.storage.get(row.storageKey) };
   }
 
   /** Reads the file again and fills the forms of this application. Waits for the result. */
@@ -100,6 +131,7 @@ export class DocumentsService {
     if (locked.some((x) => getService(x.serviceId)?.required.includes(docKey))) throw new ConflictException('A submitted application uses this document, so it cannot be removed.');
     const row = await this.documents.findOne({ where: { tenantId: c.row.tenantId, clientId: c.row.clientId, docKey } });
     if (row) {
+      await this.assertUnlocked(row);
       await row.destroy();
       await this.storage.remove(row.storageKey).catch(() => undefined);
       await this.reader.forget(c.row.tenantId, c.row.clientId, docKey);

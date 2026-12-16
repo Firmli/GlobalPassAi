@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useId, useState, type FormEvent } from 'react';
+import { Select } from './select';
 import { call, RequestError } from '@/lib/client';
 
 const KINDS: [string, string][] = [['bank', 'Bank'], ['ca', 'Chartered accountant'], ['employer', 'Employer'], ['school', 'School or university'], ['other', 'Other issuer']];
@@ -36,7 +37,7 @@ export function AskIssuer({ caseId, docKey, name, forClient }: { caseId: string;
   if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)} aria-label={`Ask the issuer to confirm ${name}`}>Ask issuer to confirm</button>;
   return (
     <form className="askform" onSubmit={onSubmit} aria-label={`Who issued ${name}`}>
-      <label htmlFor={`${uid}k`}>Issued by<select id={`${uid}k`} className="fin" name="kind" defaultValue="bank">{KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+      <label htmlFor={`${uid}k`}>Issued by<Select id={`${uid}k`} name="kind" defaultValue="bank" options={KINDS.map(([v, l]) => ({ value: v, label: l }))} /></label>
       <label htmlFor={`${uid}n`}>Name of the bank, firm or organisation<input id={`${uid}n`} className="fin" name="name" required minLength={2} maxLength={160} /></label>
       <label htmlFor={`${uid}e`}>Their official email address<input id={`${uid}e`} className="fin" name="email" type="email" required maxLength={254} autoComplete="off" /></label>
       <label htmlFor={`${uid}r`}>Reference they can find it by (optional)<input id={`${uid}r`} className="fin" name="reference" maxLength={120} placeholder="Account ending 1234, UDIN, employee number" /></label>
@@ -46,6 +47,78 @@ export function AskIssuer({ caseId, docKey, name, forClient }: { caseId: string;
         <button className="btn sm" type="submit" disabled={busy} aria-busy={busy}>{busy ? 'Saving…' : 'Request confirmation'}</button>
         <button className="btn ghost sm" type="button" onClick={() => setOpen(false)}>Cancel</button>
       </div>
+    </form>
+  );
+}
+
+/** Rejects an uploaded document with a reason. For everyone on the case except the student. */
+export function RejectDocument({ caseId, docKey, name }: { caseId: string; docKey: string; name: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const note = String(new FormData(event.currentTarget).get('note') ?? '').trim();
+    setBusy(true);
+    setError(null);
+    try {
+      await call('POST', `/cases/${caseId}/verification/${encodeURIComponent(docKey)}/reject`, { note });
+      setOpen(false);
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof RequestError ? err.message : 'The document was not rejected. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!open) return <button type="button" className="btn ghost sm" onClick={() => setOpen(true)} aria-label={`Reject ${name}`}>Reject</button>;
+  return (
+    <form className="askform" onSubmit={onSubmit} aria-label={`Reject ${name}`}>
+      <label className="wide">What is wrong with it? The student sees this.<textarea className="fin" name="note" required minLength={3} maxLength={500} rows={3} /></label>
+      {error ? <p className="tag bad wide" role="alert" style={{ maxWidth: 'none', whiteSpace: 'normal' }}>{error}</p> : null}
+      <div className="wide" style={{ display: 'flex', gap: 8 }}>
+        <button className="btn sm" type="submit" disabled={busy} aria-busy={busy}>{busy ? 'Rejecting…' : 'Reject and notify the student'}</button>
+        <button className="btn ghost sm" type="button" onClick={() => setOpen(false)}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+/** The lawyer or the team add proof that the application was submitted. The student and the agent can open it. */
+export function ProofUpload({ caseId }: { caseId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const file = data.get('file');
+    if (!(file instanceof File) || !file.size) { setError('Choose a file first.'); return; }
+    if (file.size > 15 * 1024 * 1024) { setError('The file is larger than 15 MB.'); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await call('POST', `/cases/${caseId}/proof`, data);
+      form.reset();
+      router.refresh();
+    } catch (err) {
+      setError(err instanceof RequestError ? err.message : 'Upload failed. Try again.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="askform" onSubmit={onSubmit} aria-label="Add proof of submission">
+      <label>Receipt or confirmation (PDF, JPEG, PNG or WebP)<input className="fin" type="file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp" required /></label>
+      <label>Note for the student (optional)<input className="fin" name="note" maxLength={300} placeholder="For example: submitted on the official portal, reference 12345" /></label>
+      {error ? <p className="tag bad wide" role="alert" style={{ maxWidth: 'none', whiteSpace: 'normal' }}>{error}</p> : null}
+      <div className="wide"><button className="btn sm" type="submit" disabled={busy} aria-busy={busy}>{busy ? 'Uploading…' : 'Upload proof'}</button></div>
     </form>
   );
 }
@@ -114,7 +187,7 @@ export function ShareReport({ caseId, replace }: { caseId: string; replace: bool
   return (
     <form className="askform" onSubmit={onSubmit} aria-label="Create the QR code">
       <label className="pcheck wide"><input type="checkbox" name="includeFiles" defaultChecked /> <span>Let the person who scans open the documents and the evidence. Without this they read the report only.</span></label>
-      <label htmlFor={`${uid}d`}>Valid for<select id={`${uid}d`} className="fin" name="days" defaultValue="90"><option value="7">7 days</option><option value="30">30 days</option><option value="90">90 days</option><option value="180">180 days</option></select></label>
+      <label htmlFor={`${uid}d`}>Valid for<Select id={`${uid}d`} name="days" defaultValue="90" options={[{ value: '7', label: '7 days' }, { value: '30', label: '30 days' }, { value: '90', label: '90 days' }, { value: '180', label: '180 days' }]} /></label>
       <label className="pcheck wide"><input type="checkbox" name="consent" required /> <span>The client has agreed that anyone holding this code can see the report{' '}and, if included, the documents.</span></label>
       {error ? <p className="tag bad wide" role="alert" style={{ maxWidth: 'none', whiteSpace: 'normal' }}>{error}</p> : null}
       <div className="wide"><button className="btn sm" type="submit" disabled={busy} aria-busy={busy}>{busy ? 'Creating…' : replace ? 'Create a new code (the old one stops working)' : 'Create QR code'}</button></div>

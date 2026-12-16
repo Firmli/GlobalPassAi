@@ -43,7 +43,7 @@ export interface Page<T> { items: T[]; page: number; pageSize: number; total: nu
 
 export interface FormState { need: number; done: number; toCheck: number; filled: boolean; saved: boolean; skipped: boolean; complete: boolean }
 export interface CaseForm extends FormState { code: string; title: string; authority: string; officialUrl: string | null; filledBy: string; online: boolean }
-export interface CaseDocument { key: string; required: boolean; name: string; note?: string; file: { id: string; fileName: string; mime: string; size: number; uploadedAt: string } | null; read: DocumentRead; check: DocumentCheckView }
+export interface CaseDocument { key: string; required: boolean; name: string; note?: string; file: { id: string; fileName: string; mime: string; size: number; uploadedAt: string; confirmedAt: string | null } | null; locked: boolean; read: DocumentRead; check: DocumentCheckView }
 /** What reading the uploaded file gave. fills: form fields this kind of document can supply (0 when reading is off). found: values read from this file. */
 export type CheckStatus = 'none' | 'pending' | 'verified' | 'rejected';
 export interface IssuerRequest { id: string; kind: string; issuerName: string; status: 'draft' | 'sent' | 'confirmed' | 'denied' | 'expired'; sentAt: string | null; respondedAt: string | null }
@@ -88,7 +88,8 @@ export interface CaseView {
   lawyer: LawyerInfo | null; lawyerAssigned: boolean;
   documents: CaseDocument[];
   reading: { enabled: boolean; testMode: boolean };
-  verification: { required: boolean; unverified: string[]; verified: number; pending: number; rejected: number };
+  proofs: { id: string; fileName: string; mime: string; size: number; note: string | null; uploadedBy: string; uploadedAt: string }[];
+  verification: { required: boolean; unverified: string[]; verified: number; pending: number; rejected: number; unconfirmed: string[]; onHold: boolean };
   progress: { have: number; total: number; percent: number; missing: string[] };
   forms: CaseForm[];
   consent: { signedName: string; signedAt: string; terms: string[] } | null;
@@ -101,7 +102,7 @@ export interface CaseView {
   createdAt: string; submittedAt: string | null; filedAt: string | null; updatedAt: string;
 }
 
-export interface FormField { key: string; label: string; type: string; required: boolean; options: string[] | null; value: string; confirmed: boolean; source: string | null }
+export interface FormField { key: string; label: string; type: string; required: boolean; requiredIf: { key: string; value: string } | null; options: string[] | null; value: string; confirmed: boolean; source: string | null }
 export interface FormView {
   code: string; title: string; authority: string; officialUrl: string | null; online: boolean; appointment: boolean; countryId: string; locked: boolean;
   status: FormState; previous: string | null; next: string | null;

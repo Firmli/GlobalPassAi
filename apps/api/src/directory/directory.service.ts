@@ -1,3 +1,4 @@
+import { normalizePhone } from '../common/is-phone';
 import { NotifyService } from '../mail/notify.service';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
@@ -49,7 +50,7 @@ export class DirectoryService {
   async addStudent(p: Principal, dto: AddStudentDto) {
     const email = dto.email.toLowerCase();
     if (await this.users.findOne({ where: { tenantId: p.tenantId, email } })) throw new ConflictException('An account with this email already exists. Ask our team to link this student to you.');
-    const user = await this.users.create({ tenantId: p.tenantId, email, name: dto.name.trim(), phone: dto.phone.trim(), nationality: dto.nationality, role: 'client', agentId: p.id, passwordHash: await hashPassword(dto.password) });
+    const user = await this.users.create({ tenantId: p.tenantId, email, name: dto.name.trim(), phone: normalizePhone(dto.phone), nationality: dto.nationality, role: 'client', agentId: p.id, passwordHash: await hashPassword(dto.password) });
     await this.audit.record({ action: 'user.created', principal: p, entity: 'user', entityId: user.id, meta: { role: 'client', byAgent: true } });
     void this.notify.studentAdded(user, p.id);
     return this.userView(user);

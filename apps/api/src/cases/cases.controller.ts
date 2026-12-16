@@ -8,6 +8,7 @@ import { env } from '../config/env';
 import { CasesService } from './cases.service';
 import { DocumentsService } from './documents.service';
 import { CreateCaseDto, CreateRequestDto, GrantDto, ListCasesDto, ReplyDto, SaveAnswersDto, SignConsentDto, SkipFormDto } from './dto';
+import { ProofsService } from './proofs.service';
 import { FormsService } from './forms.service';
 import { MessagesService } from './messages.service';
 
@@ -75,6 +76,10 @@ export class DocumentsController {
     return this.documents.upload(p, id, code(docKey), file);
   }
 
+  @Post(':docKey/confirm') @HttpCode(200) @Allow({ roles: ['client', 'agent', 'admin', 'superadmin'], scopes: ['documents:write'] })
+  @ApiOperation({ summary: 'Confirm a document as final', description: 'The student confirms the uploaded file. It is locked from then on, until a reviewer rejects it.' })
+  confirm(@Caller() p: Principal, @Id() id: string, @Param('docKey') docKey: string) { return this.documents.confirm(p, id, code(docKey)); }
+
   @Post(':docKey/read') @HttpCode(200) @Throttle({ default: { limit: 10, ttl: 60_000 } }) @Allow({ roles: ['client', 'agent', 'admin', 'superadmin'], scopes: ['documents:write'] })
   @ApiOperation({ summary: 'Read the document again and fill the forms', description: 'Values are stored unconfirmed. Answers the client has confirmed are never changed. Needs DOCUMENT_READER to be on.' })
   read(@Caller() p: Principal, @Id() id: string, @Param('docKey') docKey: string) { return this.documents.read(p, id, code(docKey)); }
@@ -98,6 +103,39 @@ export class DocumentsController {
   @Delete(':docKey') @Allow({ roles: ['client', 'agent', 'admin', 'superadmin'], scopes: ['documents:write'] })
   @ApiOperation({ summary: 'Remove a document' })
   remove(@Caller() p: Principal, @Id() id: string, @Param('docKey') docKey: string) { return this.documents.remove(p, id, code(docKey)); }
+}
+
+@ApiTags('Cases') @ApiBearerAuth() @ApiSecurity('api-key') @ApiSecurity('oauth2')
+@Controller({ path: 'cases/:id/proof', version: '1' })
+export class ProofsController {
+  constructor(private readonly proofs: ProofsService) {}
+
+  @Post() @HttpCode(200) @Allow({ roles: ['lawyer', 'admin', 'superadmin'], scopes: ['cases:write'] })
+  @UseInterceptors(FileInterceptor('file', { limits: { files: 1, fileSize: env().MAX_UPLOAD_MB * 1024 * 1024 } }))
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' }, note: { type: 'string' } } } })
+  @ApiOperation({ summary: 'Add proof of submission', description: 'The lawyer or the team add the receipt or confirmation from the authority. The student and the agent of this application can open it.' })
+  add(@Caller() p: Principal, @Id() id: string, @UploadedFile() file: Express.Multer.File, @Body('note') note?: string) { return this.proofs.upload(p, id, file, typeof note === 'string' ? note : undefined); }
+
+  @Get(':proofId') @Allow({ scopes: ['cases:read'] })
+  @ApiProduces('application/octet-stream')
+  @ApiOperation({ summary: 'Open a proof of submission' })
+  async open(@Caller() p: Principal, @Id() id: string, @Param('proofId', new ParseUUIDPipe({ version: '4' })) proofId: string, @Query('inline') inline: string | undefined, @Res({ passthrough: true }) res: Response): Promise<StreamableFile> {
+    const { row, stream } = await this.proofs.open(p, id, proofId);
+    res.set({
+      'Content-Type': row.mime,
+      'Content-Length': String(row.size),
+      'Content-Disposition': `${inline === '1' ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(row.fileName)}`,
+      'X-Content-Type-Options': 'nosniff',
+      'Cache-Control': 'private, no-store',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    });
+    return new StreamableFile(stream);
+  }
+
+  @Delete(':proofId') @Allow({ roles: ['lawyer', 'admin', 'superadmin'], scopes: ['cases:write'] })
+  @ApiOperation({ summary: 'Remove a proof of submission' })
+  remove(@Caller() p: Principal, @Id() id: string, @Param('proofId', new ParseUUIDPipe({ version: '4' })) proofId: string) { return this.proofs.remove(p, id, proofId); }
 }
 
 @ApiTags('Forms') @ApiBearerAuth() @ApiSecurity('api-key') @ApiSecurity('oauth2')

@@ -40,6 +40,7 @@ Open http://localhost:3000. With the seed: `superadmin@example.com`, `agent@exam
 | `pnpm lint` | Type-checks every package |
 | `pnpm test` | Runs the unit tests |
 | `pnpm api:openapi` | Writes `docs/openapi.json` from the running code |
+| `pnpm --filter @firmli/visa-api storage:to-r2` | Copies files from the local `STORAGE_DIR` folder to the R2 bucket (see the R2 settings in `.env`) |
 
 ## What is in it
 

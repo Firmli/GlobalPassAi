@@ -124,8 +124,8 @@ Not available to API keys or OAuth clients: user, lawyer, tenant and integration
 
 | Method | Path | Access | Purpose |
 |---|---|---|---|
-| POST | `/auth/register` | public | Create an agency and its owner. Body: `tenantName`, `tenantSlug`, `name`, `email`, `password` (12+). Returns a token pair |
-| POST | `/auth/signup` | public | Join an existing agency. Body: `tenant`, `role` (`client` or `lawyer`), `name`, `email`, `password` (12+). A client gets a token pair; a lawyer gets `{ "pending": true }` until the agency enables the account |
+| POST | `/auth/register` | public | Create an agency and its owner. Body: `tenantName`, `tenantSlug`, `name`, `email`, `password` (8–32, with an uppercase letter, a lowercase letter, a number and a special character). Returns a token pair |
+| POST | `/auth/signup` | public | Join an existing agency. Body: `tenant`, `role` (`client` or `lawyer`), `name`, `email`, `password` (8–32, with an uppercase letter, a lowercase letter, a number and a special character). A client gets a token pair; a lawyer gets `{ "pending": true }` until the agency enables the account |
 | POST | `/auth/login` | public | Body: `tenant`, `email`, `password`. Returns a token pair |
 | POST | `/auth/refresh` | public | Body: `refreshToken`. Returns a new token pair |
 | POST | `/auth/logout` | public | Body: `refreshToken`. Ends the session. 204 |
@@ -166,7 +166,12 @@ Status values: `draft`, `in_review`, `changes_requested`, `filed`.
 |---|---|---|---|
 | PUT | `/cases/{id}/documents/{docKey}` | U [client, admin, owner], M `documents:write` | Upload or replace. `multipart/form-data`, field `file`. PDF, JPEG, PNG or WebP, up to 15 MB |
 | GET | `/cases/{id}/documents/{docKey}/file?inline=1` | U, M `documents:read` | The file. Attachment by default |
-| DELETE | `/cases/{id}/documents/{docKey}` | U [client, admin, owner], M `documents:write` | Remove |
+| DELETE | `/cases/{id}/documents/{docKey}` | U [client, admin, owner], M `documents:write` | Remove. 409 once the file is confirmed or verified |
+| POST | `/cases/{id}/documents/{docKey}/confirm` | U [client, agent, admin, owner], M `documents:write` | The student confirms the file as final. It is locked (no replace, no remove) until it is rejected |
+| POST | `/cases/{id}/verification/{docKey}/reject` | U [agent, lawyer, admin, owner], M `cases:read` | Reject with `{ note }`. Not for the student. Notifies the student, unlocks the file and puts the application on hold |
+| POST | `/cases/{id}/proof` | U [lawyer, admin, owner], M `cases:write` | Add proof of submission. `multipart/form-data`, field `file`, optional `note`. Only once the application is submitted. Shown to the student and the agent |
+| GET | `/cases/{id}/proof/{proofId}?inline=1` | U, M `cases:read` | Open a proof. Anyone who can see the case |
+| DELETE | `/cases/{id}/proof/{proofId}` | U [lawyer, admin, owner], M `cases:write` | Remove a proof |
 
 `docKey` comes from the case's `documents[].key`.
 
@@ -405,3 +410,18 @@ With `MAIL_PROVIDER=log` (the default on a local computer) nothing is sent: each
 Not connected yet, because the feature behind them does not exist: `password_reset`, `reminder_items`, `consent_needed`, `decision_received`, `issuer_reminder`, `case_assigned` (a case is assigned at the moment it is submitted, so `ready_for_review` covers it).
 
 Emails never contain documents, passport or bank details, or the text of a message.
+
+## Points calculators and statistics
+
+Australia (subclasses 189, 190 and 491, 65 to apply), Canada (Express Entry CRS), the United Kingdom (Skilled Worker, 70) and Germany (Opportunity Card, 6). The scoring tables are in `packages/core/src/points.ts`. They are an estimate: the authority scores the real application.
+
+| Method and path | Who | Purpose |
+|---|---|---|
+| `GET /v1/points/systems` | student, agent, admin | Questions, top score and pass mark of each calculator |
+| `POST /v1/points/{system}/calculate` | same | Score for the answers in the body, nothing saved. `{system}` is `AU`, `CA`, `GB` or `DE` |
+| `GET /v1/points/{system}?studentId=` | same | The saved answers and score of a student |
+| `PUT /v1/points/{system}` | same | Save a score. Agents and staff send `studentId` |
+| `GET /v1/points/overview?studentId=` | same | Pass marks, recent rounds, saved scores and, for agents and staff, a table of their students |
+| `POST /v1/points/rounds`, `DELETE /v1/points/rounds/{id}` | admin, super admin | Add or remove an invitation round. Rounds with `demo: true` are samples |
+
+A student only sees their own scores, an agent those of their own students, staff all of them.

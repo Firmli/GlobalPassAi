@@ -48,7 +48,7 @@ export default async function PeoplePage() {
             { name: 'email', label: 'Email', type: 'email', required: true },
             { name: 'role', label: 'Role', type: 'select', required: true, options: [{ value: 'client', label: 'Student' }, { value: 'agent', label: 'Agent' }, { value: 'lawyer', label: 'Lawyer' }, { value: 'admin', label: 'Admin' }] },
             { name: 'company', label: 'Company name (agents)', maxLength: 160 },
-            { name: 'password', label: 'Initial password', type: 'password', minLength: 12, maxLength: 128, autoComplete: 'new-password', hint: 'At least 12 characters. Leave empty for people who only use single sign-on.' },
+            { name: 'password', label: 'Initial password', type: 'password', rules: true, autoComplete: 'new-password' },
           ]} />
       </section>
     </>

@@ -8,11 +8,11 @@ import { isStaffRole, ROLE_LABEL, type CaseListItem, type Me, type Page } from '
 
 
 type Item = [href: string, label: string, icon: IconName];
-const CLIENT_MENU: Item[] = [['/dashboard', 'Dashboard', 'home'], ['/services', 'Services', 'grid'], ['/cases', 'My cases', 'case'], ['/updates', 'Updates', 'spark'], ['/documents', 'Documents', 'folder'], ['/profile', 'My profile', 'badge'], ['/compliance', 'Compliance', 'shield'], ['/conditions', 'Visa conditions', 'compass']];
+const CLIENT_MENU: Item[] = [['/dashboard', 'Dashboard', 'home'], ['/services', 'Services', 'grid'], ['/cases', 'My cases', 'case'], ['/updates', 'Updates', 'spark'], ['/documents', 'Documents', 'folder'], ['/payments', 'Payments', 'file'], ['/profile', 'My profile', 'badge'], ['/points', 'Points calculator', 'calc'], ['/points/stats', 'Points statistics', 'chart'], ['/compliance', 'Compliance', 'shield'], ['/conditions', 'Visa conditions', 'compass']];
 /** An agent (partner): their own students and those students' applications. */
-const PARTNER_MENU: Item[] = [['/students', 'My students', 'users'], ['/cases', 'Cases', 'folder'], ['/services', 'Services', 'grid'], ['/compliance', 'Compliance', 'shield'], ['/conditions', 'Visa conditions', 'compass']];
+const PARTNER_MENU: Item[] = [['/students', 'My students', 'users'], ['/cases', 'Cases', 'folder'], ['/payments', 'Payments', 'file'], ['/services', 'Services', 'grid'], ['/points', 'Points calculator', 'calc'], ['/points/stats', 'Points statistics', 'chart'], ['/compliance', 'Compliance', 'shield'], ['/conditions', 'Visa conditions', 'compass']];
 const TEAM_MENU: Item[] = [['/dashboard', 'Dashboard', 'home'], ['/cases', 'Cases', 'folder'], ['/desk', 'Desk', 'case'], ['/lawyers', 'Lawyers', 'badge'], ['/forms', 'Forms', 'file'], ['/compliance', 'Compliance', 'shield'], ['/conditions', 'Visa conditions', 'compass']];
-const STAFF_MENU: Item[] = [['/partners', 'Agents', 'users'], ['/conversations', 'Conversations', 'inbox'], ['/fees', 'Fees', 'file'], ['/people', 'People', 'users'], ['/integrations', 'Integrations', 'compass']];
+const STAFF_MENU: Item[] = [['/partners', 'Agents', 'users'], ['/conversations', 'Conversations', 'inbox'], ['/payments', 'Payments', 'file'], ['/fees', 'Fees', 'file'], ['/people', 'People', 'users'], ['/points', 'Points calculator', 'calc'], ['/points/stats', 'Points statistics', 'chart'], ['/integrations', 'Integrations', 'compass']];
 
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const me = await api<Me>('/auth/me');
@@ -24,9 +24,11 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const chats = waiting || me.user.role === 'lawyer' || me.user.role === 'agent' ? { count: 0 } : await api<{ count: number }>('/chat/waiting');
   const toVerify = isStaffRole(me.user.role) ? await api<{ count: number }>('/verification/waiting') : { count: 0 };
   const isAgent = me.user.role === 'agent';
-  const menu = isClient ? CLIENT_MENU : isAgent ? PARTNER_MENU : isStaffRole(me.user.role) ? [...TEAM_MENU, ...STAFF_MENU]
+  const menu: Item[] = isClient ? CLIENT_MENU : isAgent ? PARTNER_MENU : isStaffRole(me.user.role) ? [...TEAM_MENU, ...STAFF_MENU]
     // A lawyer sees their own profile, not the list of every lawyer.
     : TEAM_MENU.map((item): Item => (item[0] === '/lawyers' ? ['/profile', 'Profile', 'badge'] : item));
+  // Only the super admin manages the document reader.
+  if (me.user.role === 'superadmin') menu.push(['/reader', 'Document reader', 'spark']);
   const initials = me.user.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('');
   return (
     <div className="shell">

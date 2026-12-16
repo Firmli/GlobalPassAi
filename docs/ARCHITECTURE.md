@@ -52,7 +52,7 @@ The API keeps no state in memory between requests, so it scales by adding instan
 | Item | Now | For several instances |
 |---|---|---|
 | Rate limiting | In-memory counters per instance | Give `ThrottlerModule` a Redis storage |
-| File storage | `LocalStorageService` (disk) | Implement `StorageService` for S3; the interface has three methods |
+| File storage | `LocalStorageService` (disk) by default; `R2StorageService` (Cloudflare R2) with `STORAGE_DRIVER=r2` | Use R2 in production. Move existing files with `pnpm --filter @firmli/visa-api storage:to-r2` |
 | Sessions | Stateless JWT + refresh tokens in MySQL | No change |
 | Database | One MySQL | Aurora with read replicas; list endpoints are the first candidates for a replica |
 | Catalogue | Loaded from JSON at start | No change; it is read-only |

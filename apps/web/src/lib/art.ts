@@ -1,5 +1,7 @@
 /* Generated from the product prototype. Icon paths, simplified flags and the Firmli logo. */
 export const ICON_PATHS = {
+  "calc": "M6 3h12a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01",
+  "chart": "M4 20V4M4 20h16M8 20v-6M12 20V9M16 20v-9M20 20v-4",
   "home": "M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
   "grid": "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   "case": "M3 8h18v11H3zM9 8V5h6v3",

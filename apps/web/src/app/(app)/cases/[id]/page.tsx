@@ -1,17 +1,18 @@
+import { redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { ActionButton, MarkRead } from '@/components/actions';
+import { ActionButton, JumpButton, MarkRead } from '@/components/actions';
 import { ApiForm } from '@/components/api-form';
 import { PhaseSummary, StatusCard, TimelineSteps } from '@/components/case-bits';
-import { DocumentRow, DocumentUpload, ReadDocument, ReadingWatch } from '@/components/document-upload';
-import { AskIssuer } from '@/components/verification';
+import { ConfirmDocument, DocumentRow, DocumentUpload, ReadDocument, ReadingWatch } from '@/components/document-upload';
+import { AskIssuer, ProofUpload, RejectDocument } from '@/components/verification';
 import { VerificationReport } from '@/components/verification-report';
 import { PayButton, PaymentReturn } from '@/components/payment';
 import { Icon, metaOf, Ring } from '@/components/icons';
 import { formatDate, formatDateTime, formatSize, money, Next, RuleCard } from '@/components/ui';
 import { api } from '@/lib/api';
-import { clientForms, fileHref, formHref, formsLeft, plural, stageIndex, STAGES, statusTag } from '@/lib/case';
+import { clientForms, fileHref, proofHref, formHref, formsLeft, plural, stageIndex, STAGES, statusTag } from '@/lib/case';
 import type { CaseDocument, CasePayment, CaseView, CheckStatus, Me, Message, TimelineEvent } from '@/lib/types';
 
 export const metadata: Metadata = { title: 'Case' };
@@ -35,6 +36,10 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   const href = (t: string): string => `/cases/${id}?tab=${t}`;
   const left = formsLeft(c);
   const firstMissing = c.documents.find((d) => d.required && !d.file);
+  // The forms open only when every required file is uploaded and confirmed as final by the student.
+  const firstBlocking = firstMissing ?? c.documents.find((d) => d.required && d.file && !d.file.confirmedAt && d.check.status !== 'verified');
+  // Application forms open only once every required document is uploaded; send people to the first one missing.
+  if (tab === 'forms' && canEdit && firstBlocking) redirect(`${href('docs')}#doc-${firstBlocking.key}`);
   const now = stageIndex(c.status);
   const [label, tone] = statusTag(c);
   const pay = c.payment;
@@ -62,7 +67,9 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     : c.status === 'in_review' ? (isClient ? `Assigned to ${c.lawyer?.name ?? 'your lawyer'} for legal review. Change requests arrive here.` : c.lawyer ? 'Complete and ready for review. Approve and file, or request changes.' : `No lawyer is registered for ${c.country.name}. Add one before filing.`)
     : !clientSide ? 'The client is still preparing this application.'
     : c.status === 'changes_requested' && !firstMissing && !left.length && c.consent ? 'The reviewer asked for changes. Update the application and submit it again.'
+    : c.verification.onHold && editable ? `On hold: ${c.documents.filter((d) => d.check.status === 'rejected').map((d) => d.name).join(', ')} was rejected. Upload ${isClient ? 'it' : 'a new file'} again to continue.`
     : firstMissing ? `Next to upload: ${firstMissing.name}`
+    : c.verification.unconfirmed.length && editable ? `Confirm each document as final before submitting: ${c.verification.unconfirmed.join(', ')}.`
     : left.length ? 'Documents complete. Fill and save each application form.'
     : !c.consent ? (isClient ? 'Documents and forms complete. Sign the consent on the Application forms tab.' : 'Documents and forms complete. The client has to sign the consent.')
     : mustPay ? `Documents, forms and consent are complete. Pay the fees of ${money(pay.total, pay.currency)} to submit.`
@@ -71,6 +78,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
   const nextAction: ReactNode = c.unreadMessages ? <Link className="btn sm" href={href('msg')}>{isClient ? 'Reply now' : 'Open messages'} <Icon name="arrow" size={16} /></Link>
     : !editable ? <Link className="btn sm" href={href('time')}>Track it <Icon name="arrow" size={16} /></Link>
     : !clientSide ? null
+    : c.verification.onHold && editable ? <JumpButton className="btn sm" targetId={`doc-${c.documents.find((d) => d.check.status === 'rejected')!.key}`} fallbackHref={href('docs')}>Open the rejected document <Icon name="arrow" size={16} /></JumpButton>
     : firstMissing ? <DocumentUpload caseId={id} docKey={firstMissing.key} name={firstMissing.name} has={false} small label="Upload now" />
     : left[0] ? <Link className="btn sm" href={formHref(id, left[0].code)}>Fill and save the forms <Icon name="arrow" size={16} /></Link>
     : !c.consent ? (isClient ? <Link className="btn sm" href={`${href('forms')}#consent`}>Sign the consent <Icon name="arrow" size={16} /></Link> : null)
@@ -78,7 +86,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
     : pay.status === 'due' ? null
     : submit(true, 'navy');
 
-  const hint = tab === 'docs' ? (c.progress.missing.length ? `${plural(c.progress.missing.length, 'required document')} still to upload. You can continue and come back.` : 'All required documents are uploaded.')
+  const hint = tab === 'docs' ? (c.progress.missing.length ? `${plural(c.progress.missing.length, 'required document')} still to upload. Upload them to continue.` : canEdit && firstBlocking ? 'Click "Confirm as final" on each document to continue.' : 'All required documents are uploaded.')
     : tab === 'forms' ? `${[left.length ? `${plural(left.length, 'form')} to save` : '', c.consent ? '' : 'consent to sign'].filter(Boolean).join(' and ') || 'Forms are saved and the consent is signed'}.`
     : `Step ${i + 1} of ${order.length}`;
 
@@ -104,6 +112,27 @@ export default async function CasePage({ params, searchParams }: { params: Promi
       </section>
       <StatusCard c={c} forClient={isClient} last={events[0]} />
       <Next action={nextAction}>{nextText}</Next>
+      {c.status === 'in_review' || c.status === 'filed' || c.proofs.length ? (
+        <section className="card" id="proof">
+          <div className="row"><h2>Proof of submission</h2></div>
+          {c.proofs.length ? (
+            <div>
+              {c.proofs.map((x) => (
+                <div className="frow" key={x.id}>
+                  <span>{x.fileName}<small className="muted"> {formatSize(x.size)} · added by {x.uploadedBy}, {formatDate(x.uploadedAt)}{x.note ? ` · ${x.note}` : ''}</small></span>
+                  <span style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+                    <a className="btn ghost sm" href={proofHref(c.id, x.id, true)} target="_blank" rel="noopener noreferrer" aria-label={`View ${x.fileName}`}>View</a>
+                    <a className="btn ghost sm" href={proofHref(c.id, x.id)} aria-label={`Download ${x.fileName}`}>Download</a>
+                    {reviewer ? <ActionButton method="DELETE" path={`/cases/${c.id}/proof/${x.id}`} label="Remove" confirm="Confirm remove" small /> : null}
+                  </span>
+                  <span />
+                </div>
+              ))}
+            </div>
+          ) : <p className="muted">{reviewer ? 'No proof added yet.' : 'Your lawyer or our team will add the receipt here once the application has been submitted to the authority.'}</p>}
+          {reviewer && (c.status === 'in_review' || c.status === 'filed') ? <ProofUpload caseId={c.id} /> : null}
+        </section>
+      ) : null}
       {sp.payment === 'return' || sp.payment === 'cancelled' ? <PaymentReturn caseId={id} cancelled={sp.payment === 'cancelled'} /> : null}
       <Fees id={id} pay={pay} mustPay={mustPay} canEdit={canEdit} staff={role === 'superadmin' || role === 'admin'} label={payLabel} serviceId={c.service.id} />
       <section className="card">
@@ -126,7 +155,7 @@ export default async function CasePage({ params, searchParams }: { params: Promi
         <div className="stepnav">
           {i > 0 ? <Link className="btn ghost" href={href(order[i - 1]![0])}><Icon name="back" size={16} /> Back: {order[i - 1]![1]}</Link> : <span />}
           <span className="muted">{hint}</span>
-          {i < order.length - 1 ? <Link className="btn" href={href(order[i + 1]![0])}>Next: {order[i + 1]![1]} <Icon name="arrow" size={16} /></Link> : <Link className="btn ghost" href="/cases">{isClient ? 'My cases' : 'All cases'}</Link>}
+          {i < order.length - 1 ? (tab === 'docs' && canEdit && firstBlocking ? <JumpButton className="btn amber" targetId={`doc-${firstBlocking.key}`} fallbackHref={`${href('docs')}${firstMissing ? '&show=todo' : ''}`}>{firstMissing ? 'Upload required documents' : 'Confirm your documents'} <Icon name="arrow" size={16} /></JumpButton> : <Link className="btn" href={href(order[i + 1]![0])}>Next: {order[i + 1]![1]} <Icon name="arrow" size={16} /></Link>) : <Link className="btn ghost" href="/cases">{isClient ? 'My cases' : 'All cases'}</Link>}
         </div>
       </section>
       <p className="muted">Baseline checklist. The official portal or mission issues the definitive list, and requirements vary by nationality and office. A licensed reviewer confirms the final list and the current edition of each form.</p>
@@ -171,7 +200,7 @@ function Fees({ id, pay, mustPay, canEdit, staff, label, serviceId }: { id: stri
   );
 }
 
-const CHECK_TAG: Record<CheckStatus, [string, string]> = { none: ['Not uploaded', ''], pending: ['Waiting for verification', 'warn'], verified: ['Verified', 'ok'], rejected: ['Rejected', 'bad'] };
+const CHECK_TAG: Record<CheckStatus, [string, string]> = { none: ['Not uploaded', ''], pending: ['Not verified', 'warn'], verified: ['Verified', 'ok'], rejected: ['Rejected', 'bad'] };
 const REQUEST_TEXT = { draft: 'Confirmation request waiting for our team to check the address of', sent: 'Confirmation requested from', confirmed: 'Confirmed by', denied: 'Not confirmed by', expired: 'No answer yet from' } as const;
 
 function Documents({ c, canEdit, isClient, staff, show }: { c: CaseView; canEdit: boolean; isClient: boolean; staff: boolean; show: 'all' | 'todo' | 'done' }) {
@@ -211,10 +240,13 @@ function Documents({ c, canEdit, isClient, staff, show }: { c: CaseView; canEdit
           <>
             <a className="btn ghost sm" href={fileHref(c.id, d.key, true)} target="_blank" rel="noopener noreferrer" aria-label={`View ${d.name}`}>View</a>
             <a className="btn ghost sm" href={fileHref(c.id, d.key)} aria-label={`Download ${d.name}`}>Download</a>
-            {canEdit ? <DocumentUpload caseId={c.id} docKey={d.key} name={d.name} has small /> : null}
-            {(isClient ? canEdit : staff) && d.check.canAsk && d.check.status !== 'verified' ? <AskIssuer caseId={c.id} docKey={d.key} name={d.name} forClient={isClient} /> : null}
+            {canEdit && !d.locked ? <DocumentUpload caseId={c.id} docKey={d.key} name={d.name} has small /> : null}
+            {canEdit && !d.locked && d.check.status !== 'rejected' ? <ConfirmDocument caseId={c.id} docKey={d.key} name={d.name} fileName={d.file.fileName} mime={d.file.mime} version={d.file.uploadedAt} /> : null}
+            {d.locked ? <span className="tag ok" title="Only a rejection unlocks this file">{d.check.status === 'verified' ? 'Verified, locked' : 'Confirmed, locked'}</span> : null}
+            {!isClient && d.check.status !== 'rejected' ? <RejectDocument caseId={c.id} docKey={d.key} name={d.name} /> : null}
+            {staff && d.check.canAsk && d.check.status !== 'verified' ? <AskIssuer caseId={c.id} docKey={d.key} name={d.name} forClient={isClient} /> : null}
             {canEdit && d.read.fills && d.read.status !== 'reading' ? <ReadDocument caseId={c.id} docKey={d.key} name={d.name} label={d.read.status === 'done' && d.read.found ? 'Read again' : 'Fill forms from this'} /> : null}
-            {canEdit ? <ActionButton method="DELETE" path={`/cases/${c.id}/documents/${encodeURIComponent(d.key)}`} label="Remove" confirm="Confirm remove" small /> : null}
+            {canEdit && !d.locked ? <ActionButton method="DELETE" path={`/cases/${c.id}/documents/${encodeURIComponent(d.key)}`} label="Remove" confirm="Confirm remove" small /> : null}
           </>
         ) : (
           <>

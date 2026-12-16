@@ -15,7 +15,15 @@ const schema = z.object({
   API_URL: z.string().url().default('http://localhost:4000'),
   WEB_URL: z.string().url().default('http://localhost:3000'),
   CORS_ORIGINS: z.string().default('http://localhost:3000'),
+  /** Where uploaded files live. "local" is a folder on this machine (development, single server). "r2" is a Cloudflare R2 bucket. */
+  STORAGE_DRIVER: z.enum(['local', 'r2']).default('local'),
   STORAGE_DIR: z.string().default('./storage'),
+  R2_ACCOUNT_ID: z.string().optional(),
+  R2_ACCESS_KEY_ID: z.string().optional(),
+  R2_SECRET_ACCESS_KEY: z.string().optional(),
+  R2_BUCKET: z.string().optional(),
+  /** Only to point at another S3-compatible server, for example a local one in tests. R2 itself needs just the account id. */
+  R2_ENDPOINT: z.string().url().optional(),
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(50).default(15),
   SWAGGER_ENABLED: z.enum(['true', 'false']).default('true'),
   /** "mock" marks a payment as paid without charging anyone. It is refused in production. */
@@ -38,13 +46,18 @@ const schema = z.object({
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  DOCUMENT_READER: z.enum(['off', 'mock', 'anthropic']).default('off'),
+  DOCUMENT_READER: z.enum(['off', 'mock', 'anthropic', 'openai']).default('off'),
   ANTHROPIC_API_KEY: z.string().optional(),
+  OPENAI_API_KEY: z.string().optional(),
+  OPENAI_READER_MODEL: z.string().regex(/^[a-z0-9.-]{3,64}$/).default('gpt-4.1-mini'),
   DOCUMENT_READER_MODEL: z.string().regex(/^[a-z0-9.-]{3,64}$/).default('claude-haiku-5-5'),
 }).superRefine((v, ctx) => {
+  if (v.STORAGE_DRIVER === 'r2') for (const key of ['R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'] as const) if (!v[key]) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: 'Required when STORAGE_DRIVER=r2' });
+  if (v.STORAGE_DRIVER === 'r2' && !v.R2_ACCOUNT_ID && !v.R2_ENDPOINT) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['R2_ACCOUNT_ID'], message: 'Required when STORAGE_DRIVER=r2 (Cloudflare dashboard > R2 > Account ID)' });
   if (v.MAIL_PROVIDER === 'smtp') for (const key of ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'] as const) if (!v[key]) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: 'Required when MAIL_PROVIDER=smtp' });
   if (v.MAIL_PROVIDER === 'log' && v.NODE_ENV === 'production') ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['MAIL_PROVIDER'], message: 'The log provider sends no email and cannot run in production' });
   if (v.DOCUMENT_READER === 'anthropic' && !v.ANTHROPIC_API_KEY) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['ANTHROPIC_API_KEY'], message: 'Required when DOCUMENT_READER=anthropic' });
+  if (v.DOCUMENT_READER === 'openai' && !v.OPENAI_API_KEY) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['OPENAI_API_KEY'], message: 'Required when DOCUMENT_READER=openai' });
   if (v.DOCUMENT_READER === 'mock' && v.NODE_ENV === 'production') ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['DOCUMENT_READER'], message: 'The mock reader invents values and cannot run in production' });
   const need = (keys: (keyof typeof v)[]): void => {
     for (const key of keys) if (!v[key]) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: `Required when PAYMENT_PROVIDER=${v.PAYMENT_PROVIDER}` });
@@ -61,9 +74,12 @@ let cached: Env | undefined;
 /** Validated environment. The process refuses to start with a missing or weak secret. */
 export function env(): Env {
   if (cached) return cached;
-  // Local development: read the repo's .env. Variables already set (containers, CI) always win.
-  for (const file of [resolve(process.cwd(), '.env'), resolve(process.cwd(), '../../.env')]) {
-    if (existsSync(file)) { process.loadEnvFile(file); break; }
+  // Local development: read the repo's .env.local (private keys), then .env. A variable that is already set always wins, so
+  // containers and CI override both, and .env.local overrides .env.
+  for (const name of ['.env.local', '.env']) {
+    for (const file of [resolve(process.cwd(), name), resolve(process.cwd(), '../..', name)]) {
+      if (existsSync(file)) { process.loadEnvFile(file); break; }
+    }
   }
   const parsed = schema.safeParse(process.env);
   if (!parsed.success) {

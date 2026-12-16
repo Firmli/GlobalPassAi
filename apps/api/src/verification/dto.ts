@@ -12,6 +12,11 @@ export class RecordCheckDto {
   @IsOptional() @Transform(trim) @IsString() @Length(0, 500) note?: string;
 }
 
+export class RejectDocumentDto {
+  /** What is wrong, so the student knows what to upload again. */
+  @Transform(trim) @IsString() @Length(3, 500) note: string;
+}
+
 export class IssuerDto {
   @IsIn(KINDS) kind: (typeof KINDS)[number];
   @Transform(trim) @IsString() @Length(2, 160) name: string;

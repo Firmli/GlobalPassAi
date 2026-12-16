@@ -69,3 +69,5 @@ export const KEY_EVENTS: Record<string, [string, 'ok' | 'warn']> = {
 
 export const formHref = (caseId: string, code: string): string => `/cases/${caseId}/forms/${encodeURIComponent(code)}`;
 export const fileHref = (caseId: string, key: string, inline = false): string => `/api/proxy/v1/cases/${caseId}/documents/${encodeURIComponent(key)}/file${inline ? '?inline=1' : ''}`;
+
+export const proofHref = (caseId: string, proofId: string, inline = false): string => `/api/proxy/v1/cases/${caseId}/proof/${proofId}${inline ? '?inline=1' : ''}`;

@@ -1,14 +1,16 @@
 'use client';
 
+import { Select } from './select';
 import { useRouter } from 'next/navigation';
 import { useId, useState, type FormEvent } from 'react';
 import { call, RequestError } from '@/lib/client';
 import { ErrorNote } from './actions';
+import { PasswordField, PhoneField } from './validated-fields';
 
 export interface FieldSpec {
   name: string;
   label: string;
-  type?: 'text' | 'email' | 'password' | 'url' | 'date' | 'textarea' | 'select' | 'checks' | 'list' | 'number' | 'accept';
+  type?: 'text' | 'email' | 'password' | 'url' | 'date' | 'textarea' | 'select' | 'checks' | 'list' | 'number' | 'accept' | 'phone';
   options?: { value: string; label: string }[];
   required?: boolean;
   hint?: string;
@@ -19,6 +21,8 @@ export interface FieldSpec {
   minLength?: number;
   maxLength?: number;
   defaultValue?: string | string[];
+  /** Show the live password rules and enforce them (password fields only). */
+  rules?: boolean;
 }
 
 interface Props {
@@ -42,6 +46,7 @@ export function ApiForm({ method, path, fields, submitLabel, fixed, reveal, succ
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<RequestError | null>(null);
   const [done, setDone] = useState<Record<string, unknown> | null>(null);
+  const [resets, setResets] = useState(0);
 
   async function onSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
@@ -71,6 +76,7 @@ export function ApiForm({ method, path, fields, submitLabel, fixed, reveal, succ
       const result = await call<Record<string, unknown>>(method, path, body);
       setDone(result ?? {});
       form.reset();
+      setResets((n) => n + 1); // clears the fields that keep their own state
       if (href) router.push(href.replace('{id}', typeof result?.id === 'string' ? result.id : ''));
       else router.refresh();
     } catch (err) {
@@ -123,20 +129,15 @@ export function ApiForm({ method, path, fields, submitLabel, fixed, reveal, succ
               {f.type === 'textarea' ? (
                 <textarea {...common} maxLength={f.maxLength ?? 4000} defaultValue={def} />
               ) : f.type === 'select' ? (
-                <select {...common} defaultValue={def ?? ''}>
-                  <option value="" disabled>
-                    Choose…
-                  </option>
-                  {f.options?.map((o) => (
-                    <option key={o.value} value={o.value}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
+                <Select key={`${f.name}-${resets}`} id={id} name={f.name} required={f.required} aria-describedby={hintId} defaultValue={def ?? ''} placeholder="Choose…" options={f.options ?? []} />
+              ) : f.type === 'phone' ? (
+                <PhoneField key={`${f.name}-${resets}`} id={id} name={f.name} required={f.required} hintId={hintId} />
+              ) : f.type === 'password' && f.rules ? (
+                <PasswordField key={`${f.name}-${resets}`} id={id} name={f.name} required={f.required} autoComplete={f.autoComplete} />
               ) : (
                 <input {...common} type={f.type === 'list' || f.type === 'number' || !f.type ? 'text' : f.type} inputMode={f.type === 'number' ? 'numeric' : undefined} autoComplete={f.autoComplete ?? 'off'} minLength={f.minLength} maxLength={f.maxLength ?? 255} defaultValue={def} />
               )}
-              {f.hint ? (
+              {f.hint && !(f.type === 'password' && f.rules) ? (
                 <span className="hint" id={hintId}>
                   {f.hint}
                 </span>

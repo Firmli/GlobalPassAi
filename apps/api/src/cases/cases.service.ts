@@ -3,11 +3,11 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { InjectModel } from '@nestjs/sequelize';
 import {
   type AnswerMap, canTransition, caseSteps, catalog, clientForms, complianceFor, consentTerms, documentProgress, formDefinition, formStatus,
-  getCountry, getService, isReady, pickLawyer, serviceFor, type CaseStatus, type Service,
+  getCountry, getService, isReady, pickLawyer, readableFields, serviceFor, type CaseStatus, type Service,
 } from '@firmli/visa-core';
 import { Op, type WhereOptions } from 'sequelize';
 import { isClientSide, isAdmin, isStaff, type Principal } from '../common/principal';
-import { AnswerRow, Case, CaseEvent, CaseRequest, ClientDocument, Consent, Lawyer, User } from '../database/models';
+import { AnswerRow, Case, CaseEvent, CaseRequest, CaseProof, ClientDocument, Consent, Lawyer, User } from '../database/models';
 import { env } from '../config/env';
 import { ReaderService } from './reader.service';
 import { ChecksService } from '../verification/checks.service';
@@ -26,6 +26,7 @@ export class CasesService {
     @InjectModel(User) private readonly users: typeof User,
     @InjectModel(Lawyer) private readonly lawyers: typeof Lawyer,
     @InjectModel(ClientDocument) private readonly documents: typeof ClientDocument,
+    @InjectModel(CaseProof) private readonly proofRows: typeof CaseProof,
     @InjectModel(AnswerRow) private readonly answers: typeof AnswerRow,
     @InjectModel(Consent) private readonly consents: typeof Consent,
     @InjectModel(CaseEvent) private readonly events: typeof CaseEvent,
@@ -123,12 +124,18 @@ export class CasesService {
       this.fees.paid(row),
     ]);
     const byKey = new Map(docs.map((d) => [d.docKey, d]));
+    // Files uploaded before reading was switched on are read now, once, so their forms fill without another upload.
+    if (this.reader.mode !== 'off' && (row.status === 'draft' || row.status === 'changes_requested')) {
+      for (const d of docs) if (d.readStatus === 'none' && readableFields(d.docKey).length) void this.reader.read(row, d, p).catch(() => undefined);
+    }
     const checked = await this.checks.forClient(row.tenantId, row.clientId, docs, row.countryId, [...service.required, ...service.optional]);
     const staffView = c.side !== 'client';
     const doc = (key: string, required: boolean) => {
       const f = byKey.get(key);
       const k = checked.get(key)!;
-      return { key, required, ...catalog.documents[key]!, file: f ? { id: f.id, fileName: f.fileName, mime: f.mime, size: f.size, uploadedAt: f.updatedAt } : null, read: this.reader.state(key, f),
+      return { key, required, ...catalog.documents[key]!, file: f ? { id: f.id, fileName: f.fileName, mime: f.mime, size: f.size, uploadedAt: f.updatedAt, confirmedAt: f.confirmedAt } : null,
+        // Locked: confirmed by the student or verified. Only a rejection unlocks the file.
+        locked: !!f && (!!f.confirmedAt || k.status === 'verified') && k.status !== 'rejected', read: this.reader.state(key, f),
         // The client sees the verdict and their own requests, not our working notes.
         check: { status: k.status, note: k.note, at: k.at, canAsk: k.canAsk, requests: k.requests.map((r) => ({ id: r.id, kind: r.kind, issuerName: r.issuerName, status: r.status, sentAt: r.sentAt, respondedAt: r.respondedAt })), ...(staffView ? { method: k.method, reference: k.reference, by: k.by } : {}) },
       };
@@ -148,7 +155,10 @@ export class CasesService {
       required: this.checks.required, unverified: unverified.map((key) => catalog.documents[key]?.name ?? key),
       verified: [...checked.values()].filter((v) => v.status === 'verified').length, pending: [...checked.values()].filter((v) => v.status === 'pending').length, rejected: [...checked.values()].filter((v) => v.status === 'rejected').length,
     };
-    const complete = isReady(readiness) && (!verification.required || unverified.length === 0);
+    // The student confirms each required file as final before submitting, and a rejected file holds the application until it is replaced.
+    const unconfirmed = service.required.filter((key) => byKey.has(key) && !byKey.get(key)!.confirmedAt).map((key) => catalog.documents[key]?.name ?? key);
+    const onHold = [...checked.values()].some((v) => v.status === 'rejected');
+    const complete = isReady(readiness) && (!verification.required || unverified.length === 0) && unconfirmed.length === 0 && !onHold;
     // A payment that was made stays valid, with the amounts it was made for, even if The Global Pass changes its fees later.
     const due = paid ? { currency: paid.currency, government: paid.governmentMinor, processing: paid.processingMinor, total: paid.amountMinor } : { currency: fee.currency, government: fee.government, processing: fee.processing, total: fee.total };
     const editable = row.status === 'draft' || row.status === 'changes_requested';
@@ -169,7 +179,8 @@ export class CasesService {
       client: { id: row.clientId, name: row.client?.name ?? '', email: row.client?.email ?? '' },
       lawyer: lawyerInfo, lawyerAssigned: !!row.lawyerId,
       documents: [...service.required.map((k) => doc(k, true)), ...service.optional.map((k) => doc(k, false))],
-      verification,
+      verification: { ...verification, unconfirmed, onHold },
+      proofs: (await this.proofRows.findAll({ where: { tenantId: row.tenantId, caseId: row.id }, order: [['createdAt', 'DESC']] })).map((x) => ({ id: x.id, fileName: x.fileName, mime: x.mime, size: x.size, note: x.note, uploadedBy: x.uploadedByName, uploadedAt: x.createdAt })),
       reading: { enabled: this.reader.mode !== 'off', testMode: this.reader.mode === 'mock' },
       progress: { have: progress.have, total: progress.total, percent: progress.percent, missing: progress.missing },
       forms,
@@ -253,7 +264,7 @@ export class CasesService {
       throw new UnprocessableEntityException({
         message: 'The application is not complete.',
         documentsMissing: view.progress.missing, formsIncomplete: view.forms.filter((f) => f.filledBy === 'client' && !f.complete).map((f) => f.code), consentSigned: !!view.consent,
-        documentsUnverified: view.verification.required ? view.verification.unverified : [],
+        documentsUnverified: view.verification.required ? view.verification.unverified : [], documentsUnconfirmed: view.verification.unconfirmed, onHold: view.verification.onHold,
         feesPaid: view.payment.status !== 'due',
       });
     }

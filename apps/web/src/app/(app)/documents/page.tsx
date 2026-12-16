@@ -37,8 +37,10 @@ export default async function DocumentsPage() {
       <div className="actions">
         {d.file ? <span className="tag ok" title={d.file.fileName}>{d.file.fileName}</span> : <span className={`tag ${required ? 'bad' : ''}`}>{required ? 'Required' : 'If it applies'}</span>}
         {d.file ? <><a className="btn ghost" href={fileHref(caseId, d.key, true)} target="_blank" rel="noopener noreferrer" aria-label={`View ${d.name}`}>View</a><a className="btn ghost" href={fileHref(caseId, d.key)} aria-label={`Download ${d.name}`}>Download</a></> : null}
-        {editable ? <DocumentUpload caseId={caseId} docKey={d.key} name={d.name} has={!!d.file} /> : null}
-        {editable && d.file ? <ActionButton method="DELETE" path={`/cases/${caseId}/documents/${encodeURIComponent(d.key)}`} label="Remove" confirm="Confirm remove" /> : null}
+        {d.locked ? <span className="tag ok" title="A confirmed or verified file cannot be changed. Only a rejection unlocks it.">{d.check.status === 'verified' ? 'Verified, locked' : 'Confirmed, waiting for verification'}</span> : null}
+        {d.check.status === 'rejected' ? <span className="tag bad" title={d.check.note ?? undefined}>Rejected{d.check.note ? `: ${d.check.note}` : ''}. Upload it again.</span> : null}
+        {editable && !d.locked ? <DocumentUpload caseId={caseId} docKey={d.key} name={d.name} has={!!d.file} /> : null}
+        {editable && d.file && !d.locked ? <ActionButton method="DELETE" path={`/cases/${caseId}/documents/${encodeURIComponent(d.key)}`} label="Remove" confirm="Confirm remove" /> : null}
       </div>
     </div>
   );

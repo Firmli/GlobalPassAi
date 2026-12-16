@@ -23,6 +23,9 @@ export function AskAssistant({ question, label, className }: { question: string;
   );
 }
 
+/** How long the typing dots show, at least, before an assistant reply appears. */
+const THINKING_MS = 1500;
+
 /**
  * The portal assistant: a chat panel on every page of the client portal.
  * It answers from the portal's own data and passes the conversation to the agency's team when asked.
@@ -31,15 +34,22 @@ export function Assistant({ unread, firstName }: { unread: number; firstName: st
   const [open, setOpen] = useState(false);
   const [chat, setChat] = useState<Chat | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The question just sent, shown at once while the answer is on its way. */
+  const [pending, setPending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [badge, setBadge] = useState(unread);
   const input = useRef<HTMLInputElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  /** Bumped whenever a message is sent or the chat is changed, so a slower load that started earlier cannot overwrite the newer answer. */
+  const version = useRef(0);
   const withTeam = chat?.status === 'waiting' || chat?.status === 'answered';
 
   const refresh = useCallback(async (): Promise<void> => {
+    const started = version.current;
     try {
-      setChat(await load());
+      const fresh = await load();
+      if (started !== version.current) return; // something newer happened while this was loading
+      setChat(fresh);
       setError(null);
     } catch (err) {
       setError(err instanceof RequestError ? err.message : 'The assistant is not reachable. Try again in a moment.');
@@ -50,20 +60,37 @@ export function Assistant({ unread, firstName }: { unread: number; firstName: st
     const body = text.trim();
     if (!body) return;
     setBusy(true);
+    setPending(body);
     setError(null);
+    version.current += 1;
+    const sentAt = Date.now();
     try {
-      setChat(await call<Chat>('POST', '/chat/messages', { text: body }));
+      const next = await call<Chat>('POST', '/chat/messages', { text: body });
+      // The answer is ready at once, but a reply that pops in instantly feels abrupt: let the typing dots show for a moment.
+      if (next.status === 'assistant') await new Promise((done) => window.setTimeout(done, Math.max(0, THINKING_MS - (Date.now() - sentAt))));
+      version.current += 1;
+      setChat(next);
+      // The assistant answers inside the same request, so a reply is normally already here. If the last line is still
+      // the visitor's own, load the conversation again once, so an answer that was saved is never left out.
+      if (next.status === 'assistant' && next.messages[next.messages.length - 1]?.sender === 'client') {
+        window.setTimeout(() => void refresh(), 1200);
+      }
     } catch (err) {
       setError(err instanceof RequestError ? err.message : 'Your message was not sent. Try again.');
+      if (input.current && !input.current.value) input.current.value = body; // give the text back so nothing is lost
     } finally {
+      setPending(null);
       setBusy(false);
     }
-  }, []);
+  }, [refresh]);
 
   const act = async (path: '/chat/handover' | '/chat/end'): Promise<void> => {
     setBusy(true);
+    version.current += 1;
     try {
-      setChat(await call<Chat>('POST', path));
+      const next = await call<Chat>('POST', path);
+      version.current += 1;
+      setChat(next);
     } catch (err) {
       setError(err instanceof RequestError ? err.message : 'That did not work. Try again.');
     } finally {
@@ -146,7 +173,8 @@ export function Assistant({ unread, firstName }: { unread: number; firstName: st
             {m.links.length ? <div className="chat-links">{m.links.map((l) => <Link key={l.href} href={l.href}>{l.label} <Icon name="arrow" size={14} /></Link>)}</div> : null}
           </div>
         ))}
-        {busy ? <div className="chat-msg assistant"><p>…</p></div> : null}
+        {pending ? <div className="chat-msg client"><p>{pending}</p></div> : null}
+        {busy ? <div className="chat-msg assistant typing" role="status" aria-label="The assistant is writing"><p><i /><i /><i /></p></div> : null}
         {error ? <p className="chat-error" role="alert">{error}</p> : null}
       </div>
       {chips.length ? <div className="chat-chips">{chips.map((c) => <button key={c} type="button" disabled={busy} onClick={() => void send(c)}>{c}</button>)}</div> : null}

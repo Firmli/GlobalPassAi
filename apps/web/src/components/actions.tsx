@@ -6,6 +6,24 @@ import { useEffect, useRef, useState, useTransition, type ReactNode } from 'reac
 import { call, RequestError, session } from '@/lib/client';
 import { Icon } from './icons';
 
+/**
+ * A button that scrolls to an element of this page and flashes it. When the element is not on the page (a filter hides it),
+ * it opens the fallback address instead. A plain link to the same page with a hash does nothing when the address is unchanged.
+ */
+export function JumpButton({ targetId, fallbackHref, className, children }: { targetId: string; fallbackHref: string; className?: string; children: ReactNode }) {
+  const router = useRouter();
+  function go(): void {
+    const el = document.getElementById(targetId);
+    if (!el) { router.push(`${fallbackHref}#${targetId}`); return; }
+    el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+    el.classList.remove('jumped');
+    void el.offsetWidth; // restart the animation when clicked again
+    el.classList.add('jumped');
+    window.setTimeout(() => el.classList.remove('jumped'), 1800);
+  }
+  return <button type="button" className={className} onClick={go}>{children}</button>;
+}
+
 export function NavLink({ href, children }: { href: string; children: ReactNode }) {
   const pathname = usePathname();
   const active = pathname === href || pathname.startsWith(`${href}/`);

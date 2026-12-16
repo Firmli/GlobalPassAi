@@ -63,7 +63,7 @@ export default async function ServicePage({ params, searchParams }: { params: Pr
   return (
     <>
       <Link className="link" href={`/services?country=${service.country.id}`}><Icon name="back" size={16} /> All services</Link>
-      <section className="hero">
+      <section className="hero" id="overview">
         <div className="hero-main">
           <div className="row" style={{ justifyContent: 'flex-start' }}>
             <span className="tile"><Icon name={metaOf(service.base)[0]} /></span>
@@ -111,7 +111,7 @@ export default async function ServicePage({ params, searchParams }: { params: Pr
         ) : null}
       </section>
       {staff ? startFor : null}
-      <section className="card">
+      <section className="card" id="documents">
         <div className="tabs" role="tablist">
           <Link role="tab" aria-selected={tab === 'docs'} href={href('docs')}>Documents ({service.documents.length})</Link>
           <Link role="tab" aria-selected={tab === 'forms'} href={href('forms')}>Application forms ({service.forms.length})</Link>

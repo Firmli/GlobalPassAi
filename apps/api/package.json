@@ -10,9 +10,11 @@
     "test": "node -e \"console.log('No API tests yet. See docs/SECURITY.md, open items.')\"",
     "db:migrate": "tsx src/database/migrate.ts",
     "db:seed": "tsx src/database/seed.ts",
+    "storage:to-r2": "tsx src/database/copy-storage-to-r2.ts",
     "openapi": "nest build && node dist/openapi-cli.js"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1190.0",
     "@firmli/visa-core": "workspace:*",
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",

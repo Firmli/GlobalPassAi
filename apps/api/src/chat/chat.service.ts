@@ -1,6 +1,7 @@
 import { NotifyService } from '../mail/notify.service';
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
+import { literal } from 'sequelize';
 import { ASSISTANT_CHIPS, ASSISTANT_GREETING, assistantReply, getCountry, getService, type AssistantFee } from '@firmli/visa-core';
 import { AuditService } from '../common/audit.service';
 import { isAdmin, type Principal } from '../common/principal';
@@ -34,7 +35,7 @@ export class ChatService {
   }
 
   private async thread(c: Conversation) {
-    const rows = await this.messages.findAll({ where: { tenantId: c.tenantId, conversationId: c.id }, order: [['createdAt', 'ASC']], limit: 500 });
+    const rows = await this.messages.findAll({ where: { tenantId: c.tenantId, conversationId: c.id }, order: [['createdAt', 'ASC'], [literal("FIELD(sender, 'client', 'assistant', 'team')"), 'ASC']], limit: 500 });
     const ids = [...new Set(rows.map((r) => r.authorId).filter((v): v is string => !!v))];
     const names = new Map<string, string>(ids.length ? (await this.users.findAll({ where: { tenantId: c.tenantId, id: ids } })).map((u): [string, string] => [u.id, u.name]) : []);
     return rows.map((m) => ({ id: m.id, sender: m.sender, author: m.sender === 'team' && m.authorId ? (names.get(m.authorId) ?? null) : null, text: m.text, links: m.meta?.links ?? [], chips: m.meta?.chips ?? [], at: m.createdAt }));

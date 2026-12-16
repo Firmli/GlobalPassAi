@@ -36,6 +36,17 @@ export class FeesController {
 }
 
 @ApiTags('Payments') @ApiBearerAuth() @ApiSecurity('api-key') @ApiSecurity('oauth2')
+@Controller({ path: 'payments', version: '1' })
+export class PaymentHistoryController {
+  constructor(private readonly payments: PaymentsService) {}
+
+  @Get('history') @Allow({ roles: ['client', 'agent', 'admin', 'superadmin'], scopes: ['cases:read'] })
+  @ApiOperation({ summary: 'Payment history', description: 'A student sees their own payments, an agent those of their students, staff all of them. studentId narrows it to one student.' })
+  @ApiQuery({ name: 'studentId', required: false })
+  history(@Caller() p: Principal, @Query('studentId') studentId?: string) { return this.payments.history(p, studentId && /^[0-9a-f-]{36}$/i.test(studentId) ? studentId : undefined); }
+}
+
+@ApiTags('Payments') @ApiBearerAuth() @ApiSecurity('api-key') @ApiSecurity('oauth2')
 @Controller({ path: 'cases/:id/payment', version: '1' })
 export class CasePaymentController {
   constructor(private readonly payments: PaymentsService) {}

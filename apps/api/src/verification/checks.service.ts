@@ -34,6 +34,11 @@ export class ChecksService {
     return check && check.sha256 === doc.sha256 ? check.result : 'pending';
   }
 
+  /** The verdict on one uploaded file. */
+  async statusOf(doc: ClientDocument): Promise<CheckStatus> {
+    return ChecksService.status(doc, (await this.checks.findOne({ where: { tenantId: doc.tenantId, clientId: doc.clientId, docKey: doc.docKey } })) ?? undefined);
+  }
+
   /** The state of every given document of one client, by document key. */
   async forClient(tenantId: string, clientId: string, docs: ClientDocument[], countryId: string, keys: string[]): Promise<Map<string, CheckView>> {
     const [checks, requests] = await Promise.all([

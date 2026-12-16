@@ -56,7 +56,8 @@ export interface AgentRules { rule: string; register: string | null; appointment
 export interface PracticeArea { id: string; name: string; bases: string[] }
 
 /** One field of a resolved form. `scoped` answers belong to a single case, the rest to the person. */
-export interface FormField extends SectionField { scoped: boolean }
+/** `requiredIf`: the field is required only while the answer to another field has this value. */
+export interface FormField extends SectionField { scoped: boolean; requiredIf?: { key: string; value: string } }
 export interface FormSection { id: string; title: string; fields: FormField[] }
 export interface FormDefinition { code: string; filledBy: FilledBy; sections: FormSection[]; fields: FormField[] }
 

@@ -1,3 +1,4 @@
+import { normalizePhone } from '../common/is-phone';
 import { NotifyService } from '../mail/notify.service';
 import { BadRequestException, ConflictException, Injectable, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
@@ -60,7 +61,7 @@ export class AuthService {
     const email = dto.email.toLowerCase();
     if (await this.users.findOne({ where: { tenantId: tenant.id, email } })) throw new ConflictException('An account with this email already exists. Sign in instead.');
     const user = await this.users.create({
-      tenantId: tenant.id, email, name: dto.name.trim(), phone: dto.phone?.trim() || null, nationality: dto.nationality ?? null, role: dto.role, passwordHash: await hashPassword(dto.password),
+      tenantId: tenant.id, email, name: dto.name.trim(), phone: dto.phone ? normalizePhone(dto.phone) : null, nationality: dto.nationality ?? null, role: dto.role, passwordHash: await hashPassword(dto.password),
       company: dto.role === 'agent' ? dto.company!.trim() : null, status: pending ? 'disabled' : 'active',
     });
     await this.audit.record({ action: 'user.self_registered', tenantId: tenant.id, entity: 'user', entityId: user.id, ip, meta: { role: dto.role } });

@@ -31,6 +31,10 @@ export function LoginScreen({ next, ssoFailed, agency, apiUrl }: { next?: string
   const [show, setShow] = useState(false);
   const [caps, setCaps] = useState(false);
   const [busy, setBusy] = useState(false);
+  /** The password the server just refused, and what is in the field now. Trying the same one again cannot work, so Sign in waits for a change. */
+  const [rejected, setRejected] = useState<string | null>(null);
+  const [typed, setTyped] = useState('');
+  const repeat = rejected !== null && typed === rejected;
   const [error, setError] = useState<string | null>(ssoFailed ? 'Single sign-on did not complete. Try again.' : null);
   const password = useRef<HTMLInputElement>(null);
   const current = AUDIENCES.find((a) => a.id === audience)!;
@@ -54,6 +58,7 @@ export function LoginScreen({ next, ssoFailed, agency, apiUrl }: { next?: string
 
   async function signIn(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    if (repeat) return;
     setBusy(true);
     setError(null);
     try {
@@ -61,6 +66,7 @@ export function LoginScreen({ next, ssoFailed, agency, apiUrl }: { next?: string
       window.location.assign(safeNext(next)); // full load, so every server component sees the new session
     } catch (err) {
       setError(err instanceof RequestError ? err.message : 'Sign-in failed. Try again.');
+      if (err instanceof RequestError && err.status >= 400 && err.status < 500) setRejected(password.current?.value ?? '');
       setBusy(false);
       password.current?.select();
     }
@@ -99,20 +105,20 @@ export function LoginScreen({ next, ssoFailed, agency, apiUrl }: { next?: string
             <form onSubmit={signIn} className="stepin">
               <div className="idchip">
                 <div style={{ minWidth: 0 }}><strong>{email.trim()}</strong></div>
-                <button type="button" onClick={() => { setStep(1); setError(null); }}>Change</button>
+                <button type="button" onClick={() => { setStep(1); setError(null); setRejected(null); setTyped(''); }}>Change</button>
               </div>
               {/* Kept in the form so password managers pair the password with the right account. */}
               <input className="sr" type="email" name="email" autoComplete="username" value={email.trim()} readOnly tabIndex={-1} aria-hidden="true" />
               <div className="field">
                 <label htmlFor="password">Password</label>
                 <div className="pwrow">
-                  <input ref={password} id="password" name="password" type={show ? 'text' : 'password'} required autoComplete="current-password" onKeyUp={onKey} onKeyDown={onKey} aria-describedby={caps ? 'caps' : undefined} />
+                  <input ref={password} id="password" name="password" type={show ? 'text' : 'password'} required autoComplete="current-password" onChange={(e) => setTyped(e.target.value)} onKeyUp={onKey} onKeyDown={onKey} aria-describedby={caps ? 'caps' : undefined} />
                   <button type="button" onClick={() => setShow((v) => !v)} aria-pressed={show} aria-label={show ? 'Hide password' : 'Show password'}>{show ? 'Hide' : 'Show'}</button>
                 </div>
                 {caps ? <span className="caps" id="caps" role="status">Caps Lock is on</span> : null}
               </div>
-              {error ? <div className="note error" role="alert">{error}</div> : null}
-              <button type="submit" className="btn amber between" disabled={busy}>
+              {error ? <div className="note error" role="alert">{error}{repeat ? ' Change the password to try again.' : ''}</div> : null}
+              <button type="submit" className="btn amber between" disabled={busy || repeat}>
                 {busy ? 'Signing in…' : 'Sign in'}
                 {busy ? <span className="spin" aria-hidden="true" /> : <Icon name="arrow" size={18} />}
               </button>

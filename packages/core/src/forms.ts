@@ -1,9 +1,26 @@
 import { catalog } from './catalog';
+import { NATIONALITIES } from './nationalities';
 import type { AnswerMap, FormDefinition, FormField, FormSection, FormStatus, Service } from './types';
 
 /** Key under which a case-specific answer is stored. Personal answers use the bare key. */
 export const scopedKey = (caseId: string, key: string): string => `${caseId}:${key}`;
 export const declarationKey = (code: string): string => `decl_${code}`;
+
+const LANGUAGES = ['Arabic', 'Bengali', 'Bulgarian', 'Burmese', 'Cantonese', 'Croatian', 'Czech', 'Danish', 'Dutch', 'English', 'Farsi (Persian)', 'Filipino (Tagalog)', 'Finnish', 'French', 'German', 'Greek', 'Gujarati', 'Hausa', 'Hebrew', 'Hindi', 'Hungarian', 'Igbo', 'Indonesian', 'Italian', 'Japanese', 'Kannada', 'Khmer', 'Korean', 'Malay', 'Malayalam', 'Mandarin', 'Marathi', 'Nepali', 'Norwegian', 'Pashto', 'Polish', 'Portuguese', 'Punjabi', 'Romanian', 'Russian', 'Serbian', 'Sinhala', 'Slovak', 'Somali', 'Spanish', 'Swahili', 'Swedish', 'Tamil', 'Telugu', 'Thai', 'Turkish', 'Ukrainian', 'Urdu', 'Vietnamese', 'Yoruba', 'Other'];
+const COUNTRY_CHOICES = 'sel:' + NATIONALITIES.map(([, name]) => name).join('|');
+/** Fields that are a country or a language are a list to choose from, not free text. The names match the ones the account stores. */
+const CHOICE_TYPES: Record<string, string> = { nationality: COUNTRY_CHOICES, passport_country: COUNTRY_CHOICES, residence_country: COUNTRY_CHOICES, natid_country: COUNTRY_CHOICES, native_lang: 'sel:' + LANGUAGES.join('|') };
+
+/** Fields that are required only when another answer is "Yes". */
+const DEPENDS: Record<string, { key: string; value: string }> = {
+  natid_no: { key: 'natid_has', value: 'Yes' },
+  natid_country: { key: 'natid_has', value: 'Yes' },
+};
+
+/** Whether a field must be answered now, given the current answers (`get` returns the answer for a key). */
+export function isRequired(field: FormField, get: (key: string) => string | undefined): boolean {
+  return field.requiredIf ? get(field.requiredIf.key) === field.requiredIf.value : field.required;
+}
 
 /**
  * Resolves the entry version of a form for one service: its sections, in the order the country uses,
@@ -20,7 +37,7 @@ export function formDefinition(code: string, service: Service): FormDefinition {
   for (const id of ids) {
     const sec = catalog.sections[id];
     if (!sec) continue;
-    const fields: FormField[] = sec.fields.filter((f) => !seen.has(f.key) && seen.add(f.key)).map((f) => ({ ...f, scoped: sec.scoped }));
+    const fields: FormField[] = sec.fields.filter((f) => !seen.has(f.key) && seen.add(f.key)).map((f) => ({ ...f, ...(f.type === 'text' && CHOICE_TYPES[f.key] ? { type: CHOICE_TYPES[f.key] as FormField['type'] } : {}), ...(DEPENDS[f.key] ? { requiredIf: DEPENDS[f.key] } : {}), scoped: sec.scoped }));
     if (fields.length) sections.push({ id, title: catalog.titles[service.countryId]?.[id] ?? sec.title, fields });
   }
   sections.push({
@@ -41,7 +58,7 @@ export function answerFor(field: FormField, caseId: string, answers: AnswerMap) 
 
 /** A form counts as complete only when every required answer is confirmed and the form has been saved. */
 export function formStatus(def: FormDefinition, caseId: string, answers: AnswerMap, flags: { saved: boolean; skipped: boolean }): FormStatus {
-  const need = def.fields.filter((f) => f.required);
+  const need = def.fields.filter((f) => isRequired(f, (k) => { const dep = def.fields.find((x) => x.key === k); return dep ? answerFor(dep, caseId, answers)?.value : undefined; }));
   let done = 0;
   let toCheck = 0;
   for (const f of need) {

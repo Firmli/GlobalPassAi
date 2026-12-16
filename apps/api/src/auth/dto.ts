@@ -1,4 +1,6 @@
 import { NATIONALITY_CODES } from '@firmli/visa-core';
+import { IsMobileNumber } from '../common/is-phone';
+import { IsNewPassword } from '../common/is-password';
 import { IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
 
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])$/;
@@ -10,8 +12,8 @@ export class RegisterTenantDto {
   @Matches(SLUG, { message: 'tenantSlug must be 3-63 lowercase letters, digits or hyphens' }) tenantSlug: string;
   @IsString() @Length(2, 160) name: string;
   @IsEmail() @MaxLength(254) email: string;
-  /** At least 12 characters. */
-  @IsString() @MinLength(12) @MaxLength(128) password: string;
+  /** 8 to 32 characters with an uppercase letter, a lowercase letter, a number and a special character. */
+  @IsString() @IsNewPassword() password: string;
 }
 
 export class SignupDto {
@@ -23,10 +25,10 @@ export class SignupDto {
   @IsOptional() @IsString() @Length(2, 160) company?: string;
   @IsString() @Length(2, 160) name: string;
   @IsEmail() @MaxLength(254) email: string;
-  /** At least 12 characters. */
-  @IsString() @MinLength(12) @MaxLength(128) password: string;
+  /** 8 to 32 characters with an uppercase letter, a lowercase letter, a number and a special character. */
+  @IsString() @IsNewPassword() password: string;
   /** Mobile number: digits with an optional +, spaces or hyphens. Required for a student. */
-  @IsOptional() @Matches(/^\+?[0-9 ()-]{6,24}$/, { message: 'Enter a mobile number with digits only, for example +91 98765 43210.' }) phone?: string;
+  @IsOptional() @IsMobileNumber() phone?: string;
   /** ISO country code of the person's nationality, for example IN. Required for a student. */
   @IsOptional() @IsIn(NATIONALITY_CODES, { message: 'Choose your nationality from the list.' }) nationality?: string;
 }

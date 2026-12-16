@@ -5,7 +5,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { Allow, Caller, Public, type Principal } from '../common/principal';
-import { AskIssuerDto, IssuerAnswerDto, IssuerDto, RecordCheckDto, ShareReportDto } from './dto';
+import { AskIssuerDto, IssuerAnswerDto, IssuerDto, RecordCheckDto, RejectDocumentDto, ShareReportDto } from './dto';
 import { VerificationService } from './verification.service';
 
 const Id = () => Param('id', new ParseUUIDPipe({ version: '4' }));
@@ -43,6 +43,10 @@ export class CaseVerificationController {
     serve(res, f);
     return new StreamableFile(f.stream);
   }
+
+  @Post(':docKey/reject') @HttpCode(200) @Allow({ roles: ['agent', 'admin', 'superadmin', 'lawyer'], scopes: ['cases:read'] })
+  @ApiOperation({ summary: 'Reject a document', description: 'Anyone on the case except the student. The student is told why, the file is unlocked for replacing, and the application is on hold until a new file passes.' })
+  rejectDoc(@Caller() p: Principal, @Id() id: string, @docKey() key: string, @Body() dto: RejectDocumentDto) { return this.verification.reject(p, id, key, dto.note); }
 
   @Post(':docKey') @HttpCode(200) @Allow({ roles: ['admin', 'superadmin'] })
   @ApiOperation({ summary: 'Record the verdict on a document', description: 'Verified or rejected, with a reference that proves it. The verdict is bound to the exact file: a replaced file needs a new check.' })

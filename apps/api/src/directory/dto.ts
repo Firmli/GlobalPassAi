@@ -1,4 +1,6 @@
 import { COUNTRY_IDS, NATIONALITY_CODES, SCOPES, type CountryId, type Scope } from '@firmli/visa-core';
+import { IsMobileNumber } from '../common/is-phone';
+import { IsNewPassword } from '../common/is-password';
 import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsBoolean, IsEmail, IsFQDN, IsIn, IsInt, IsISO8601, IsOptional, Matches, IsString, IsUrl, Length, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 const AREAS = ['study', 'work', 'live', 'visit', 'family', 'other'] as const;
@@ -10,17 +12,17 @@ export class CreateUserDto {
   @IsIn(['admin', 'lawyer', 'client', 'agent']) role: 'admin' | 'lawyer' | 'client' | 'agent';
   /** Company name, for an agent. */
   @IsOptional() @IsString() @Length(2, 160) company?: string;
-  /** Initial password, at least 12 characters. Omit for people who will only use single sign-on. */
-  @IsOptional() @IsString() @MinLength(12) @MaxLength(128) password?: string;
+  /** Initial password, 8 to 32 characters with an uppercase letter, a lowercase letter, a number and a special character. Omit for people who will only use single sign-on. */
+  @IsOptional() @IsString() @IsNewPassword() password?: string;
 }
 
 export class AddStudentDto {
   @IsString() @Length(2, 160) name: string;
   @IsEmail() @MaxLength(254) email: string;
-  @Matches(/^\+?[0-9 ()-]{6,24}$/, { message: 'Enter a mobile number with digits only, for example +91 98765 43210.' }) phone: string;
+  @IsMobileNumber() phone: string;
   @IsIn(NATIONALITY_CODES, { message: 'Choose the nationality from the list.' }) nationality: string;
-  /** First password of the student, at least 12 characters. The student uses it to sign in and sign the consent. */
-  @IsString() @MinLength(12) @MaxLength(128) password: string;
+  /** First password of the student, 8 to 32 characters with an uppercase letter, a lowercase letter, a number and a special character. The student uses it to sign in and sign the consent. */
+  @IsString() @IsNewPassword() password: string;
 }
 
 export class UpdateUserDto {
