@@ -28,8 +28,19 @@ export function clearSession(cookies: CookieWriter): void {
   cookies.set(REFRESH_COOKIE, '', { ...base, maxAge: 0 });
 }
 
-export async function postJson(path: string, body: unknown): Promise<Response> {
-  return fetch(`${API_BASE}/v1${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+/**
+ * The visitor's address as the proxy in front of this app saw it: the last X-Forwarded-For entry, because earlier entries
+ * are written by the client and can be faked. Passed to the API so its rate limits and lockouts count real visitors.
+ */
+export function clientIp(request: Request): string | undefined {
+  const last = request.headers.get('x-forwarded-for')?.split(',').pop()?.trim();
+  return last && /^[0-9a-fA-F:.]{3,45}$/.test(last) ? last : undefined;
+}
+
+export async function postJson(path: string, body: unknown, ip?: string): Promise<Response> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (ip) headers['X-Forwarded-For'] = ip;
+  return fetch(`${API_BASE}/v1${path}`, { method: 'POST', headers, body: JSON.stringify(body), cache: 'no-store' });
 }
 
 /** Exchanges a refresh token (or a single sign-on handoff code) for a new pair. Null when it is no longer valid. */

@@ -128,6 +128,28 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
     }
   }
 
+  /** From the verify dialog: closes it and puts the cursor in that answer's box, scrolled into view, so it can be corrected. */
+  function editField(key: string) {
+    verifyRef.current?.close();
+    // After the dialog has closed and given focus back, or its focus return would win.
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`f-${key}`);
+      if (!el) return;
+      el.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      el.focus({ preventScroll: true });
+      // In a text box the cursor goes to the end of the answer, ready to type. Date boxes and lists have no text cursor.
+      if (el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && el.type === 'text')) el.setSelectionRange(el.value.length, el.value.length);
+      // The whole field is marked for a moment, so the eye finds it after the scroll.
+      const cell = el.closest('.pf');
+      if (cell) {
+        cell.classList.remove('pf-flash');
+        void (cell as HTMLElement).offsetWidth; // restarts the animation when the same field is chosen twice
+        cell.classList.add('pf-flash');
+        window.setTimeout(() => cell.classList.remove('pf-flash'), 2600);
+      }
+    });
+  }
+
   function box(f: FormField, num: string) {
     const id = `f-${f.key}`;
     const value = values[f.key] ?? '';
@@ -251,6 +273,11 @@ export function FormEditor({ caseId, form, canEdit, serviceName, countryName, po
                       {values[f.key]}
                       {unchecked.includes(f) ? <em className="chk" style={{ marginLeft: 8, fontWeight: 400 }}>Check</em> : null}
                     </td>
+                    {editable ? (
+                      <td style={{ padding: '6px 10px', width: 1, whiteSpace: 'nowrap' }}>
+                        <button type="button" className="btn ghost sm" aria-label={`Edit ${f.label}`} onClick={() => editField(f.key)}>Edit</button>
+                      </td>
+                    ) : null}
                   </tr>
                 ))}
               </tbody>

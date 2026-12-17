@@ -44,7 +44,7 @@ export class CaseVerificationController {
     return new StreamableFile(f.stream);
   }
 
-  @Post(':docKey/reject') @HttpCode(200) @Allow({ roles: ['agent', 'admin', 'superadmin', 'lawyer'], scopes: ['cases:read'] })
+  @Post(':docKey/reject') @HttpCode(200) @Allow({ roles: ['agent', 'admin', 'superadmin', 'lawyer'], scopes: ['cases:write'] })
   @ApiOperation({ summary: 'Reject a document', description: 'Anyone on the case except the student. The student is told why, the file is unlocked for replacing, and the application is on hold until a new file passes.' })
   rejectDoc(@Caller() p: Principal, @Id() id: string, @docKey() key: string, @Body() dto: RejectDocumentDto) { return this.verification.reject(p, id, key, dto.note); }
 

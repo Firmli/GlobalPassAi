@@ -14,7 +14,9 @@ import { MODELS } from './models';
         models: MODELS,
         synchronize: false,
         logging: false,
-        pool: { max: 20, min: 2, idle: 10_000, acquire: 20_000 },
+        // A request that cannot get a connection within 8 seconds is answered with 503 instead of piling up behind the others.
+        // Connections are kept open through quiet minutes: opening one costs far more than a query, and a burst after a pause would pay for all of them at once.
+        pool: { max: env().DB_POOL_MAX, min: Math.min(10, env().DB_POOL_MAX), idle: 60_000, acquire: 8_000 },
         dialectOptions: { decimalNumbers: true },
         timezone: '+00:00',
       }),

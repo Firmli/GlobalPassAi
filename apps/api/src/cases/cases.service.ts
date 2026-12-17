@@ -208,9 +208,14 @@ export class CasesService {
     if (q.externalRef) where.externalRef = q.externalRef;
     const page = q.page ?? 1;
     const pageSize = q.pageSize ?? 25;
-    const { rows, count } = await this.cases.findAndCountAll({
-      where: where as WhereOptions<Case>, include: [User, { model: Lawyer, include: [User] }], order: [['updatedAt', 'DESC']], limit: pageSize, offset: (page - 1) * pageSize, distinct: true,
-    });
+    // Counted on the cases table alone: the joins add one row per case, so they change nothing but the cost.
+    const [rows, count] = await Promise.all([
+      this.cases.findAll({
+        where: where as WhereOptions<Case>, order: [['updatedAt', 'DESC']], limit: pageSize, offset: (page - 1) * pageSize,
+        include: [{ model: User, attributes: ['id', 'name', 'email'] }, { model: Lawyer, attributes: ['id'], include: [{ model: User, attributes: ['id', 'name'] }] }],
+      }),
+      this.cases.count({ where: where as WhereOptions<Case> }),
+    ]);
     return {
       items: rows.map((r) => ({
         id: r.id, status: r.status, serviceId: r.serviceId, serviceName: getService(r.serviceId)?.name ?? r.serviceId, countryId: r.countryId, externalRef: r.externalRef,

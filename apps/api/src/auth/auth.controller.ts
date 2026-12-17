@@ -43,7 +43,7 @@ export class AuthController {
     return this.auth.refresh(dto.refreshToken, userAgent ?? null);
   }
 
-  @Public() @Post('logout') @HttpCode(204)
+  @Public() @Throttle(STRICT) @Post('logout') @HttpCode(204)
   @ApiOperation({ summary: 'End the session that owns this refresh token' })
   async logout(@Body() dto: RefreshDto): Promise<void> {
     await this.tokens.revoke(dto.refreshToken);
