@@ -916,3 +916,6 @@ ul.pc-lines small{display:block}
 .pf.pf-flash{position:relative;z-index:1;background:#FFF6DF;box-shadow:0 0 0 3px var(--amber);border-radius:4px;animation:pf-flash 2.6s ease-out forwards}
 @keyframes pf-flash{0%,70%{background:#FFF6DF;box-shadow:0 0 0 3px var(--amber)}100%{background:transparent;box-shadow:0 0 0 3px transparent}}
 @media (prefers-reduced-motion:reduce){.pf.pf-flash{animation:none}}
+/* While a window (confirm a document, verify answers) is open, the page behind it does not scroll. The gutter keeps the page from shifting sideways when its scrollbar goes. */
+html:has(dialog[open]){overflow:hidden;scrollbar-gutter:stable}
+.confirmdlg{overscroll-behavior:contain}
