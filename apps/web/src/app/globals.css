@@ -912,3 +912,7 @@ ul.pc-lines small{display:block}
 @media (min-width:1800px){.pc-cards{grid-template-columns:repeat(3,minmax(0,1fr))}.pc-charts{grid-template-columns:repeat(4,minmax(0,1fr))}.pc-feeds{grid-template-columns:repeat(3,minmax(0,1fr))}}
 .pcalc{grid-template-columns:minmax(0,1.6fr) minmax(300px,1fr)}
 @media (max-width:900px){.pcalc{grid-template-columns:1fr}}
+/* A field opened from the "verify your answers" list is marked for a moment. */
+.pf.pf-flash{position:relative;z-index:1;background:#FFF6DF;box-shadow:0 0 0 3px var(--amber);border-radius:4px;animation:pf-flash 2.6s ease-out forwards}
+@keyframes pf-flash{0%,70%{background:#FFF6DF;box-shadow:0 0 0 3px var(--amber)}100%{background:transparent;box-shadow:0 0 0 3px transparent}}
+@media (prefers-reduced-motion:reduce){.pf.pf-flash{animation:none}}

@@ -33,6 +33,13 @@ export class AllExceptionsFilter implements ExceptionFilter {
       status = HttpStatus.CONFLICT;
       error = 'Conflict';
       message = 'A record with these details already exists.';
+    } else if ((exception as { name?: string })?.name?.startsWith('SequelizeConnection')) {
+      // Every database connection is busy, or the database cannot be reached: tell the caller to come back. One line, no stack, so an outage cannot flood the log.
+      status = HttpStatus.SERVICE_UNAVAILABLE;
+      error = 'Service Unavailable';
+      message = 'The service is busy. Try again in a moment.';
+      res.setHeader('Retry-After', '5');
+      this.logger.warn(`${req.method} ${req.originalUrl} [${req.requestId}] database unavailable: ${(exception as Error).name}`);
     } else {
       this.logger.error(`${req.method} ${req.originalUrl} [${req.requestId}]`, exception instanceof Error ? exception.stack : String(exception));
     }

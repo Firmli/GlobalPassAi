@@ -22,7 +22,7 @@ What the code does, and what it leaves to you. Nothing here has been penetration
 **Authorization**
 - Deny by default; roles for people, scopes for machines; row-level rules for cases (see ARCHITECTURE.md).
 - Integrations can create clients but never staff accounts.
-- Disabling a user revokes all of their sessions.
+- Disabling a user revokes all of their sessions. The account is read on every request, so a disabled account or a changed role takes effect at once, not when the access token expires.
 - Self-registration: anyone who knows an agency's address can create a client account in it. A self-registered lawyer is created disabled and sees nothing until an owner or admin enables the account and adds the licence.
 
 **Input and output**
@@ -38,7 +38,7 @@ What the code does, and what it leaves to you. Nothing here has been penetration
 - Security headers on every page; open redirects blocked on `next` and `redirect` parameters.
 
 **Operations**
-- The process refuses to start with missing, short or placeholder secrets.
+- The process refuses to start with missing, short or placeholder secrets. In production that includes the all-zero example encryption key, and the API docs (`/docs`) are off unless `SWAGGER_ENABLED=true`.
 - Audit log of sign-ins, credential changes and configuration changes.
 
 ## Open items

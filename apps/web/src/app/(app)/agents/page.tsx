@@ -21,7 +21,6 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
   if (!country) return <section className="card empty"><p className="muted">No countries are configured.</p></section>;
   const a = country.agents;
   const team = lawyers.filter((l) => l.countryId === country.id && l.active);
-  const isClient = me.user.role === 'client';
   return (
     <>
       <header><h1>Agents</h1><p className="muted">Who is allowed to advise and file in each destination.</p></header>
@@ -45,13 +44,13 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
             ))}
           </div>
           <section className="card">
-            <h2>{isClient ? 'How you appoint a representative' : 'How a client appoints you'}</h2>
+            <h2>How a client appoints you</h2>
             {a.appointmentForm
               ? <div className="item"><div className="info"><span className="code">{a.appointmentForm}</span><div><h3>Appointment form</h3><p className="muted">Filled inside the application, with the lawyer&apos;s details added from their profile.</p></div></div><div className="actions"><span className="tag">Pre-filled per case</span></div></div>
               : <p className="muted">{a.appointmentText}</p>}
             {a.register ? <div><a href={a.register} target="_blank" rel="noopener noreferrer">Official register or regulator page ↗</a></div> : null}
           </section>
-          <h2>{isClient ? 'What a representative owes you' : 'Your duties as a representative'}</h2>
+          <h2>Your duties as a representative</h2>
           <div className="grid">{a.duties.map((d) => <RuleCard key={d.title} rule={d} />)}</div>
           <p className="muted">General summary, not legal advice. Each regulator publishes the binding rules, and they change.</p>
         </div>
@@ -61,8 +60,7 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
           {team.map((l) => (
             <div className="bot" key={l.id}><p><strong>{l.name}</strong></p><p>{l.role}{l.licenceNumber ? ` · ${l.licenceNumber}` : ''}</p><p>{l.practiceAreas.join(', ')}</p></div>
           ))}
-          {team.length && isClient ? <p className="muted">The lawyer who covers your service is filled into your {country.name} forms when you submit.</p> : null}
-          {!isClient && me.user.role !== 'lawyer' ? <Link className="btn amber" href={`/lawyers?country=${country.id}`}>{team.length ? 'Manage lawyers' : 'Add a lawyer'}</Link> : null}
+          {me.user.role !== 'lawyer' ? <Link className="btn amber" href={`/lawyers?country=${country.id}`}>{team.length ? 'Manage lawyers' : 'Add a lawyer'}</Link> : null}
         </aside>
       </div>
     </>

@@ -6,6 +6,14 @@ const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   API_PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().url(),
+  /** Database connections this process may hold. Keep (processes x this) below the server's max_connections (MySQL default: 151). */
+  DB_POOL_MAX: z.coerce.number().int().min(2).max(200).default(30),
+  /** API processes on this machine. Each one uses a CPU core and its own DB_POOL_MAX connections. Rate limits are counted per process. */
+  API_WORKERS: z.coerce.number().int().min(1).max(64).default(1),
+  /** Requests one process works on at the same moment. Above this, new requests get 503 at once instead of waiting in a queue that only grows. */
+  MAX_CONCURRENT_REQUESTS: z.coerce.number().int().min(10).max(10_000).default(200),
+  /** Uploads accepted at the same moment. Each one is held in memory (up to MAX_UPLOAD_MB), so this caps the memory uploads can take. */
+  MAX_CONCURRENT_UPLOADS: z.coerce.number().int().min(1).max(500).default(20),
   JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
   API_KEY_PEPPER: z.string().min(32, 'API_KEY_PEPPER must be at least 32 characters'),
   DATA_ENCRYPTION_KEY: z.string().refine((v) => Buffer.from(v, 'base64').length === 32, 'DATA_ENCRYPTION_KEY must be 32 bytes, base64 encoded'),
@@ -25,7 +33,8 @@ const schema = z.object({
   /** Only to point at another S3-compatible server, for example a local one in tests. R2 itself needs just the account id. */
   R2_ENDPOINT: z.string().url().optional(),
   MAX_UPLOAD_MB: z.coerce.number().int().min(1).max(50).default(15),
-  SWAGGER_ENABLED: z.enum(['true', 'false']).default('true'),
+  /** The interactive API docs. On in development; in production they stay off unless this is set to "true". */
+  SWAGGER_ENABLED: z.enum(['true', 'false']).optional(),
   /** "mock" marks a payment as paid without charging anyone. It is refused in production. */
   PAYMENT_PROVIDER: z.enum(['mock', 'stripe', 'razorpay']).default('mock'),
   STRIPE_SECRET_KEY: z.string().optional(),
@@ -89,6 +98,9 @@ export function env(): Env {
   if (parsed.data.NODE_ENV === 'production' && /change-me/.test(parsed.data.JWT_SECRET + parsed.data.API_KEY_PEPPER)) {
     throw new Error('Refusing to start in production with placeholder secrets.');
   }
-  cached = parsed.data;
+  if (parsed.data.NODE_ENV === 'production' && Buffer.from(parsed.data.DATA_ENCRYPTION_KEY, 'base64').every((b) => b === 0)) {
+    throw new Error('Refusing to start in production with the all-zero DATA_ENCRYPTION_KEY from the example file.');
+  }
+  cached = { ...parsed.data, SWAGGER_ENABLED: parsed.data.SWAGGER_ENABLED ?? (parsed.data.NODE_ENV === 'production' ? 'false' : 'true') };
   return cached;
 }

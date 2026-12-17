@@ -1,9 +1,13 @@
 import { cookies } from 'next/headers';
 import { NextResponse, type NextRequest } from 'next/server';
-import { ACCESS_COOKIE, API_BASE, sameOrigin } from '@/lib/session';
+import { ACCESS_COOKIE, API_BASE, clientIp, sameOrigin } from '@/lib/session';
 
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
 const PASS_THROUGH = ['content-type', 'content-disposition', 'content-length', 'x-request-id', 'retry-after', 'content-security-policy'];
+
+/** Uploads are held in memory while they pass through. This caps how many at once, so a burst cannot exhaust the memory of the web server. */
+const MAX_UPLOADS = Math.max(1, Number(process.env.MAX_CONCURRENT_UPLOADS) || 20);
+let uploads = 0;
 
 type Context = { params: Promise<{ path: string[] }> };
 
@@ -11,7 +15,21 @@ type Context = { params: Promise<{ path: string[] }> };
  * The browser's only door to the API. It adds the bearer token from the httpOnly cookie,
  * so the token is never readable by page scripts. The API still decides what the caller may do.
  */
-async function forward(request: NextRequest, { params }: Context): Promise<NextResponse> {
+async function forward(request: NextRequest, context: Context): Promise<NextResponse> {
+  const upload = request.method !== 'GET' && (request.headers.get('content-type')?.startsWith('multipart/form-data') ?? false);
+  if (!upload) return pass(request, context);
+  if (uploads >= MAX_UPLOADS) {
+    return NextResponse.json({ statusCode: 503, error: 'Service Unavailable', message: 'Many files are being uploaded right now. Try again in a moment.' }, { status: 503, headers: { 'Retry-After': '5' } });
+  }
+  uploads += 1;
+  try {
+    return await pass(request, context); // resolves once the API has answered, when the file is no longer held here
+  } finally {
+    uploads -= 1;
+  }
+}
+
+async function pass(request: NextRequest, { params }: Context): Promise<NextResponse> {
   let path: string[];
   try {
     path = (await params).path.map((segment) => decodeURIComponent(segment));
@@ -32,8 +50,8 @@ async function forward(request: NextRequest, { params }: Context): Promise<NextR
   const headers = new Headers({ Authorization: `Bearer ${token}` });
   const contentType = request.headers.get('content-type');
   if (contentType) headers.set('Content-Type', contentType);
-  const forwardedFor = request.headers.get('x-forwarded-for');
-  if (forwardedFor) headers.set('X-Forwarded-For', forwardedFor);
+  const ip = clientIp(request); // one proxy-written address; the client's own header is never passed on
+  if (ip) headers.set('X-Forwarded-For', ip);
 
   let body: ArrayBuffer | undefined;
   if (write) {
