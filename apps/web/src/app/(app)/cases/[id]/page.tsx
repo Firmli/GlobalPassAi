@@ -245,7 +245,8 @@ function Documents({ c, canEdit, isClient, staff, show }: { c: CaseView; canEdit
             {d.locked ? <span className="tag ok" title="Only a rejection unlocks this file">{d.check.status === 'verified' ? 'Verified, locked' : 'Confirmed, locked'}</span> : null}
             {!isClient && d.check.status !== 'rejected' ? <RejectDocument caseId={c.id} docKey={d.key} name={d.name} /> : null}
             {staff && d.check.canAsk && d.check.status !== 'verified' ? <AskIssuer caseId={c.id} docKey={d.key} name={d.name} forClient={isClient} /> : null}
-            {canEdit && d.read.fills && d.read.status !== 'reading' ? <ReadDocument caseId={c.id} docKey={d.key} name={d.name} label={d.read.status === 'done' && d.read.found ? 'Read again' : 'Fill forms from this'} /> : null}
+            {/* Reading is automatic on upload. A button appears only when that read failed, to try once more. */}
+            {canEdit && d.read.fills && d.read.status === 'failed' ? <ReadDocument caseId={c.id} docKey={d.key} name={d.name} label="Try reading again" /> : null}
             {canEdit && !d.locked ? <ActionButton method="DELETE" path={`/cases/${c.id}/documents/${encodeURIComponent(d.key)}`} label="Remove" confirm="Confirm remove" small /> : null}
           </>
         ) : (
